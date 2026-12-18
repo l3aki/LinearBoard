@@ -1,4 +1,4 @@
-# LinearBoard for Kiro Crew
+# Linear for Kiro Crew
 
 Your Linear issues as a Kanban board inside Kiro Crew.
 
