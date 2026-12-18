@@ -16,6 +16,8 @@ The board shows open issues plus issues closed in the last two weeks, up to 1000
 
 ## Set up
 
+This app has a Python backend: its routes run inside the Kiro Crew gateway and call the Linear API. Kiro Crew refuses third-party code by default, so allow it first: confirm the trust prompt when you enable the app, or set `agent.apps_allow_third_party` to `true` in `config.json`. Without it the install shows `app_execution_denied`.
+
 1. Install the app from the Kiro Crew App Store and enable it.
 2. In Linear open **Settings → Account → Security & access → Personal API keys** and create a key with Read and Write access.
 3. Open **Linear** in the Kiro Crew sidebar, paste the key and choose the projects to show.
