@@ -17,7 +17,7 @@
     "No server, webhook or admin rights needed"
   ],
   "links": [
-    { "label": "Source code", "url": "https://github.com/l3aki/linear-kanban" }
+    { "label": "Source code", "url": "https://github.com/l3aki/LinearBoard" }
   ],
   "tags": ["linear", "kanban", "issues", "productivity", "tasks"],
   "ui": {
