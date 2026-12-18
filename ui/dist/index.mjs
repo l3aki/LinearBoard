@@ -1301,7 +1301,7 @@ function LinearKanban() {
 	const withProjects = connections.filter((c) => c.projects.length);
 	const current = withProjects.find((c) => c.id === picked) ?? withProjects[0] ?? connections[0];
 	const header = /* @__PURE__ */ jsx(PageHeader, {
-		title: "Linear",
+		title: "LinearBoard",
 		subtitle: connected ? subtitle(current ? [current] : connections) : "Connect Linear to see your issues as a Kanban board",
 		actions: connected ? /* @__PURE__ */ jsxs(Fragment, { children: [
 			/* @__PURE__ */ jsx(Btn, {

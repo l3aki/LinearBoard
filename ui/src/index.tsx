@@ -187,7 +187,7 @@ export default function LinearKanban() {
   const current = withProjects.find((c) => c.id === picked) ?? withProjects[0] ?? connections[0]
   const header = (
     <PageHeader
-      title="Linear"
+      title="LinearBoard"
       subtitle={connected ? subtitle(current ? [current] : connections) : 'Connect Linear to see your issues as a Kanban board'}
       actions={connected ? (
         <>
