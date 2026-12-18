@@ -1,0 +1,47 @@
+{
+  "name": "linear-kanban",
+  "version": "0.3.0",
+  "displayName": "Linear",
+  "description": "Your Linear issues as a Kanban board inside Kiro Crew. Move cards between workflow states and open any issue without leaving Kiro.",
+  "author": "l3aki",
+  "license": "MIT",
+  "iconPath": "assets/icon.png",
+  "screenshots": ["assets/screenshots/board.png", "assets/screenshots/issue.png"],
+  "heroImage": "assets/hero.png",
+  "highlights": [
+    "Drag a card to another column and its state changes in Linear at once",
+    "Changes made in Linear show up within 15 seconds while the board is open",
+    "Open any issue with its sub-issues, attachments, comments and activity",
+    "Connect several Linear workspaces, each with its own personal API key",
+    "Cards show the same fields as your saved Linear board view",
+    "No server, webhook or admin rights needed"
+  ],
+  "links": [
+    { "label": "Source code", "url": "https://github.com/l3aki/linear-kanban" }
+  ],
+  "tags": ["linear", "kanban", "issues", "productivity", "tasks"],
+  "ui": {
+    "entry": "dist/index.mjs",
+    "pages": [
+      {
+        "route": "/apps/linear-kanban",
+        "label": "Linear",
+        "icon": "Kanban"
+      }
+    ]
+  },
+  "backend": {
+    "hooks": {
+      "routes": "backend.routes:register_routes"
+    }
+  },
+  "permissions": {
+    "api": ["/api/apps/linear-kanban", "/api/apps/linear-kanban/*"],
+    "network": true,
+    "storage": true
+  },
+  "credentialMasks": ["secrets/"],
+  "platform": {
+    "os": ["macos", "linux", "windows"]
+  }
+}
