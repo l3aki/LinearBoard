@@ -11,6 +11,14 @@ export const CSS = `
 .lk-col-head { display:flex; align-items:center; gap:8px; padding:4px; }
 .lk-col-name { font-size:13px; line-height:20px; font-weight:500; color:var(--text); }
 .lk-col-count { font-size:12px; line-height:16px; color:var(--muted); }
+.lk-col-hide { width:24px; height:24px; display:inline-flex; align-items:center; justify-content:center; padding:0; border:0; border-radius:var(--radius-lg); background:none; color:var(--muted); cursor:pointer; opacity:0; }
+.lk-col-hide:hover { background:var(--bg-hover); color:var(--text); }
+.lk-col-hide:focus-visible { outline:2px solid var(--ring); outline-offset:2px; }
+.lk-col-head:hover .lk-col-hide, .lk-col-hide:focus-visible { opacity:1; }
+.lk-hidden-list { display:flex; flex-direction:column; gap:4px; }
+.lk-hidden-row { display:flex; align-items:center; gap:8px; padding:8px; border:0; border-radius:var(--radius-lg); background:none; color:var(--muted); cursor:pointer; text-align:left; font:inherit; }
+.lk-hidden-row:hover { background:var(--bg-hover); color:var(--text); }
+.lk-hidden-row:focus-visible { outline:2px solid var(--ring); outline-offset:2px; }
 .lk-cards { display:flex; flex-direction:column; gap:8px; overflow-y:auto; overflow-x:hidden; min-height:40px; }
 .lk-card { width:100%; max-width:340px; flex-shrink:0; box-sizing:border-box; display:flex; flex-direction:column; gap:8px; padding:12px; border-radius:var(--radius-lg); background:var(--card); border:1px solid var(--border); cursor:pointer; text-align:left; }
 .lk-card:hover { border-color:var(--border-hover); }

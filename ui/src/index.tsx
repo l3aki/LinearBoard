@@ -1,6 +1,6 @@
 import { useAppApi } from '@kirocrew/app-sdk'
 import { Badge, Btn, EmptyState, ErrorNotice, PageHeader, SegmentedControl, Skeleton } from '@kirocrew/app-sdk/ui'
-import { Inbox } from 'lucide-react'
+import { Eye, EyeOff, Inbox } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import {
   failureOf, linearApi, orgLabel,
@@ -15,6 +15,11 @@ const POLL_MS = 15_000
 const PICK_KEY = 'linear-kanban:workspace'
 const readPick = () => { try { return window.localStorage.getItem(PICK_KEY) } catch { return null } }
 const savePick = (id: string) => { try { window.localStorage.setItem(PICK_KEY, id) } catch { /* storage blocked */ } }
+// Hidden column names, per workspace (connection id).
+type Hidden = Record<string, string[]>
+const HIDDEN_KEY = 'linear-kanban:hidden-columns'
+const readHidden = (): Hidden => { try { return JSON.parse(window.localStorage.getItem(HIDDEN_KEY) || '{}') as Hidden } catch { return {} } }
+const saveHidden = (h: Hidden) => { try { window.localStorage.setItem(HIDDEN_KEY, JSON.stringify(h)) } catch { /* storage blocked */ } }
 type Sync = 'synced' | 'syncing' | 'failed'
 type Dialog = { kind: 'connect'; adding: boolean } | { kind: 'projects'; answer: ProjectsAnswer } | { kind: 'connection' } | null
 interface Toast { title: string; message: string }
@@ -55,6 +60,13 @@ export default function LinearKanban() {
   const [dragging, setDragging] = useState<Card | null>(null)
   const [dropCol, setDropCol] = useState<string | null>(null)
   const [toast, setToast] = useState<Toast | null>(null)
+  const [hidden, setHiddenState] = useState<Hidden>(readHidden)
+  const setColumnHidden = (cid: string, name: string, hide: boolean) => setHiddenState((h) => {
+    const rest = (h[cid] ?? []).filter((n) => n !== name)
+    const next = { ...h, [cid]: hide ? [...rest, name] : rest }
+    saveHidden(next)
+    return next
+  })
   const cursors = useRef<Record<string, string>>({})
 
   const loadStatus = useCallback(async () => {
@@ -247,7 +259,11 @@ export default function LinearKanban() {
   const projects = current?.projects ?? []
   const segments = withProjects.map((c) => ({ key: c.id, label: c.organization?.name || orgLabel(c) }))
   const visible = (board?.issues ?? []).filter((i) => i.connection === current?.id)
-  const columns = (board?.columns ?? []).filter((c) => !c.connections || c.connections.includes(current?.id ?? ''))
+  const allColumns = (board?.columns ?? []).filter((c) => !c.connections || c.connections.includes(current?.id ?? ''))
+  const hiddenNames = new Set(hidden[current?.id ?? ''] ?? [])
+  const columns = allColumns.filter((c) => !hiddenNames.has(c.name))
+  const hiddenColumns = allColumns.filter((c) => hiddenNames.has(c.name))
+  const countIn = (name: string) => visible.filter((i) => i.state.name === name).length
   const syncBadge = (
     <button type="button" className="lk-sync" onClick={() => setDialog({ kind: 'connection' })} title="Linear connection">
       {sync === 'failed' ? <Badge variant="err">Sync failed</Badge> : sync === 'syncing' ? <Badge variant="muted">Syncing</Badge> : <Badge variant="ok">Synced</Badge>}
@@ -322,6 +338,10 @@ export default function LinearKanban() {
               <div className="lk-col-head">
                 <span className="lk-col-name">{col.name}</span>
                 <span className="lk-col-count">{cards.length}</span>
+                <span className="lk-spacer" />
+                <button type="button" className="lk-col-hide" aria-label={`Hide ${col.name}`} title="Hide column" onClick={() => current && setColumnHidden(current.id, col.name, true)}>
+                  <EyeOff size={16} />
+                </button>
               </div>
               <div className="lk-cards">
                 {cards.map((i) => (
@@ -331,6 +351,30 @@ export default function LinearKanban() {
             </section>
           )
         })}
+        {hiddenColumns.length > 0 && (
+          <section className="lk-col" aria-label="Hidden columns">
+            <div className="lk-col-head">
+              <span className="lk-col-name">Hidden columns</span>
+              <span className="lk-col-count">{hiddenColumns.length}</span>
+            </div>
+            <div className="lk-hidden-list">
+              {hiddenColumns.map((col) => (
+                <button
+                  key={col.name}
+                  type="button"
+                  className="lk-hidden-row"
+                  title="Show column"
+                  aria-label={`Show ${col.name}`}
+                  onClick={() => current && setColumnHidden(current.id, col.name, false)}
+                >
+                  <span className="lk-row-title">{col.name}</span>
+                  <span className="lk-col-count">{countIn(col.name)}</span>
+                  <Eye size={16} />
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
       </div>
     )
   }

@@ -1,6 +1,6 @@
 import { useAppApi } from "@kirocrew/app-sdk";
 import { Badge, Btn, EmptyState, ErrorNotice, Input, MarkdownRenderer, Modal, PageHeader, SegmentedControl, Skeleton } from "@kirocrew/app-sdk/ui";
-import { ArrowLeft, Box, Calendar, CircleSlash, Diamond, Ellipsis, ExternalLink, FileText, Hexagon, Inbox, Link, ListTree, RefreshCw, SignalHigh, SignalLow, SignalMedium, UserRound } from "lucide-react";
+import { ArrowLeft, Box, Calendar, CircleSlash, Diamond, Ellipsis, ExternalLink, Eye, EyeOff, FileText, Hexagon, Inbox, Link, ListTree, RefreshCw, SignalHigh, SignalLow, SignalMedium, UserRound } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Fragment, jsx, jsxs } from "react/jsx-runtime";
 // src/api.ts
@@ -1007,6 +1007,14 @@ var CSS = `
 .lk-col-head { display:flex; align-items:center; gap:8px; padding:4px; }
 .lk-col-name { font-size:13px; line-height:20px; font-weight:500; color:var(--text); }
 .lk-col-count { font-size:12px; line-height:16px; color:var(--muted); }
+.lk-col-hide { width:24px; height:24px; display:inline-flex; align-items:center; justify-content:center; padding:0; border:0; border-radius:var(--radius-lg); background:none; color:var(--muted); cursor:pointer; opacity:0; }
+.lk-col-hide:hover { background:var(--bg-hover); color:var(--text); }
+.lk-col-hide:focus-visible { outline:2px solid var(--ring); outline-offset:2px; }
+.lk-col-head:hover .lk-col-hide, .lk-col-hide:focus-visible { opacity:1; }
+.lk-hidden-list { display:flex; flex-direction:column; gap:4px; }
+.lk-hidden-row { display:flex; align-items:center; gap:8px; padding:8px; border:0; border-radius:var(--radius-lg); background:none; color:var(--muted); cursor:pointer; text-align:left; font:inherit; }
+.lk-hidden-row:hover { background:var(--bg-hover); color:var(--text); }
+.lk-hidden-row:focus-visible { outline:2px solid var(--ring); outline-offset:2px; }
 .lk-cards { display:flex; flex-direction:column; gap:8px; overflow-y:auto; overflow-x:hidden; min-height:40px; }
 .lk-card { width:100%; max-width:340px; flex-shrink:0; box-sizing:border-box; display:flex; flex-direction:column; gap:8px; padding:12px; border-radius:var(--radius-lg); background:var(--card); border:1px solid var(--border); cursor:pointer; text-align:left; }
 .lk-card:hover { border-color:var(--border-hover); }
@@ -1097,6 +1105,19 @@ var savePick = (id) => {
 		window.localStorage.setItem(PICK_KEY, id);
 	} catch {}
 };
+var HIDDEN_KEY = "linear-kanban:hidden-columns";
+var readHidden = () => {
+	try {
+		return JSON.parse(window.localStorage.getItem(HIDDEN_KEY) || "{}");
+	} catch {
+		return {};
+	}
+};
+var saveHidden = (h) => {
+	try {
+		window.localStorage.setItem(HIDDEN_KEY, JSON.stringify(h));
+	} catch {}
+};
 function useStyles() {
 	useEffect(() => {
 		const el = document.createElement("style");
@@ -1130,6 +1151,16 @@ function LinearKanban() {
 	const [dragging, setDragging] = useState(null);
 	const [dropCol, setDropCol] = useState(null);
 	const [toast, setToast] = useState(null);
+	const [hidden, setHiddenState] = useState(readHidden);
+	const setColumnHidden = (cid, name, hide) => setHiddenState((h) => {
+		const rest = (h[cid] ?? []).filter((n) => n !== name);
+		const next = {
+			...h,
+			[cid]: hide ? [...rest, name] : rest
+		};
+		saveHidden(next);
+		return next;
+	});
 	const cursors = useRef({});
 	const loadStatus = useCallback(async () => {
 		try {
@@ -1375,7 +1406,11 @@ function LinearKanban() {
 		label: c.organization?.name || orgLabel(c)
 	}));
 	const visible = (board?.issues ?? []).filter((i) => i.connection === current?.id);
-	const columns = (board?.columns ?? []).filter((c) => !c.connections || c.connections.includes(current?.id ?? ""));
+	const allColumns = (board?.columns ?? []).filter((c) => !c.connections || c.connections.includes(current?.id ?? ""));
+	const hiddenNames = new Set(hidden[current?.id ?? ""] ?? []);
+	const columns = allColumns.filter((c) => !hiddenNames.has(c.name));
+	const hiddenColumns = allColumns.filter((c) => hiddenNames.has(c.name));
+	const countIn = (name) => visible.filter((i) => i.state.name === name).length;
 	const syncBadge = /* @__PURE__ */ jsx("button", {
 		type: "button",
 		className: "lk-sync",
@@ -1481,9 +1516,9 @@ function LinearKanban() {
 			subtitle: `Issues from ${projects.map((p) => p.name).join(", ")} show up here.`
 		})
 	});
-	else content = /* @__PURE__ */ jsx("div", {
+	else content = /* @__PURE__ */ jsxs("div", {
 		className: "lk-board",
-		children: columns.map((col) => {
+		children: [columns.map((col) => {
 			const cards = visible.filter((i) => i.state.name === col.name).sort((a, b) => a.sortOrder - b.sortOrder);
 			return /* @__PURE__ */ jsxs("section", {
 				className: `lk-col${dropCol === col.name && dragging && dragging.state.name !== col.name ? " is-drop" : ""}`,
@@ -1506,13 +1541,25 @@ function LinearKanban() {
 				},
 				children: [/* @__PURE__ */ jsxs("div", {
 					className: "lk-col-head",
-					children: [/* @__PURE__ */ jsx("span", {
-						className: "lk-col-name",
-						children: col.name
-					}), /* @__PURE__ */ jsx("span", {
-						className: "lk-col-count",
-						children: cards.length
-					})]
+					children: [
+						/* @__PURE__ */ jsx("span", {
+							className: "lk-col-name",
+							children: col.name
+						}),
+						/* @__PURE__ */ jsx("span", {
+							className: "lk-col-count",
+							children: cards.length
+						}),
+						/* @__PURE__ */ jsx("span", { className: "lk-spacer" }),
+						/* @__PURE__ */ jsx("button", {
+							type: "button",
+							className: "lk-col-hide",
+							"aria-label": `Hide ${col.name}`,
+							title: "Hide column",
+							onClick: () => current && setColumnHidden(current.id, col.name, true),
+							children: /* @__PURE__ */ jsx(EyeOff, { size: 16 })
+						})
+					]
 				}), /* @__PURE__ */ jsx("div", {
 					className: "lk-cards",
 					children: cards.map((i) => /* @__PURE__ */ jsx(KanbanCard, {
@@ -1525,7 +1572,40 @@ function LinearKanban() {
 					}, i.id))
 				})]
 			}, col.name);
-		})
+		}), hiddenColumns.length > 0 && /* @__PURE__ */ jsxs("section", {
+			className: "lk-col",
+			"aria-label": "Hidden columns",
+			children: [/* @__PURE__ */ jsxs("div", {
+				className: "lk-col-head",
+				children: [/* @__PURE__ */ jsx("span", {
+					className: "lk-col-name",
+					children: "Hidden columns"
+				}), /* @__PURE__ */ jsx("span", {
+					className: "lk-col-count",
+					children: hiddenColumns.length
+				})]
+			}), /* @__PURE__ */ jsx("div", {
+				className: "lk-hidden-list",
+				children: hiddenColumns.map((col) => /* @__PURE__ */ jsxs("button", {
+					type: "button",
+					className: "lk-hidden-row",
+					title: "Show column",
+					"aria-label": `Show ${col.name}`,
+					onClick: () => current && setColumnHidden(current.id, col.name, false),
+					children: [
+						/* @__PURE__ */ jsx("span", {
+							className: "lk-row-title",
+							children: col.name
+						}),
+						/* @__PURE__ */ jsx("span", {
+							className: "lk-col-count",
+							children: countIn(col.name)
+						}),
+						/* @__PURE__ */ jsx(Eye, { size: 16 })
+					]
+				}, col.name))
+			})]
+		})]
 	});
 	return /* @__PURE__ */ jsxs("div", {
 		className: "lk-root",
