@@ -57,6 +57,9 @@ export interface Board {
   errors: WorkspaceError[]
 }
 
+/** A Markdown note from the owner's notes folder, linked from an issue. */
+export interface Note { path: string; relative: string; title: string; content: string }
+
 export interface Changes { issues: Card[]; cursor: string; reload: boolean }
 
 export interface ProjectsAnswer {
@@ -106,6 +109,9 @@ export const linearApi = (get: () => AppApi) => ({
   cachedBoard: () => get().get<{ board: Board | null }>(`${BASE}/board/cached`),
   changes: (cid: string, since: string) => get().get<Changes>(`${BASE}/connections/${q(cid)}/changes?since=${q(since)}`),
   issue: (id: string, cid: string) => get().get<{ issue: IssueDetail }>(`${BASE}/issue/${q(id)}?connection=${q(cid)}`),
+  notesFolder: () => get().get<{ folder: string }>(`${BASE}/notes`),
+  saveNotesFolder: (folder: string) => get().post<{ folder: string }>(`${BASE}/notes`, { folder }),
+  note: (link: string) => get().get<{ note: Note }>(`${BASE}/note?link=${q(link)}`),
   move: (id: string, cid: string, stateId: string) => get().post<{ issue: Card }>(`${BASE}/issue/${q(id)}/move`, { state_id: stateId, connection: cid }),
 })
 

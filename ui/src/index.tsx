@@ -38,6 +38,19 @@ function useStyles() {
 let lastStatus: Status | null = null
 let lastBoard: Board | null = null
 
+/** `https://linear.app/<workspace>/issue/<ID>/...` from the page's ?url=, else null. */
+export function linkedIssue(search: string): { workspace: string; identifier: string } | null {
+  const raw = new URLSearchParams(search).get('url')
+  if (!raw) return null
+  try {
+    const u = new URL(raw)
+    const m = u.hostname === 'linear.app' && u.pathname.match(/^\/([^/]+)\/issue\/([A-Za-z][A-Za-z0-9]*-\d+)(?:\/|$)/)
+    return m ? { workspace: m[1], identifier: m[2].toUpperCase() } : null
+  } catch {
+    return null
+  }
+}
+
 const openExternal = (url: string) => window.open(url, '_blank', 'noopener,noreferrer')
 const subtitle = (connections: Connection[]) => `Issues from ${connections.map(orgLabel).join(', ') || 'Linear'}, by workflow state`
 
@@ -100,6 +113,15 @@ export default function LinearKanban() {
   }, [api])
 
   useEffect(() => { void loadStatus() }, [loadStatus])
+  // A Linear issue link opened in the app from a chat (manifest `contributes.linkOpen`):
+  // the host loads this page at ?url=<link>.
+  const [linked] = useState(() => linkedIssue(window.location.search))
+  useEffect(() => {
+    if (!linked) return
+    const u = new URL(window.location.href)
+    u.searchParams.delete('url')
+    window.history.replaceState(window.history.state, '', u.pathname + u.search + u.hash)
+  }, [linked])
   // First open after a reload: draw the last synced board from disk while /board loads.
   useEffect(() => {
     if (lastBoard) return
@@ -108,6 +130,20 @@ export default function LinearKanban() {
   useEffect(() => { lastStatus = status }, [status])
   useEffect(() => { lastBoard = board }, [board])
   const connections = status?.connections ?? []
+  const linkHandled = useRef(false)
+  useEffect(() => {
+    if (!linked || !status || linkHandled.current) return
+    linkHandled.current = true
+    const conn = status.connections.find((c) => c.organization?.urlKey === linked.workspace)
+    if (!conn) {
+      setToast({ title: `Could not open ${linked.identifier}`, message: `The Linear workspace "${linked.workspace}" is not connected. Add it with Add workspace, or open the link in your browser.` })
+      return
+    }
+    api.issue(linked.identifier, conn.id).then(
+      (r) => setOpen(r.issue),
+      (err) => setToast({ title: `Could not open ${linked.identifier}`, message: failureOf(err).error || 'Try again.' }),
+    )
+  }, [linked, status, api])
   const ready = connections.some((c) => c.projects.length > 0)
   const statusKey = connections.map((c) => `${c.id}:${c.projects.map((p) => p.id).join(',')}`).join('|')
   useEffect(() => { if (ready) void loadBoard() }, [ready, statusKey, loadBoard])

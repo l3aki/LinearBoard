@@ -29,7 +29,7 @@ from urllib.parse import unquote, urlparse
 
 from aiohttp import web
 
-from . import linear
+from . import linear, notes
 from .linear import LinearError
 
 logger = logging.getLogger("kirocrew.app.linear-kanban")
@@ -83,6 +83,10 @@ class Store:
     @property
     def settings_path(self) -> Path:
         return _data_dir(self.ctx) / "settings.json"
+
+    @property
+    def notes_path(self) -> Path:
+        return _data_dir(self.ctx) / "notes.json"
 
     @property
     def cache_path(self) -> Path:
@@ -437,6 +441,30 @@ def register_routes(ctx: Any) -> list[Route]:
             "X-Content-Type-Options": "nosniff",
         })
 
+    async def notes_settings(request: web.Request) -> web.Response:
+        doc = await asyncio.to_thread(_read_json, store.notes_path)
+        return web.json_response({"ok": True, "folder": doc.get("folder") or ""})
+
+    async def save_notes_folder(request: web.Request) -> web.Response:
+        body = await _json_body(request)
+        try:
+            folder = await asyncio.to_thread(notes.check_folder, str(body.get("folder") or ""))
+        except notes.NoteError as exc:
+            return _err(exc.code, exc.message, exc.status)
+        await asyncio.to_thread(_write_json, store.notes_path, {"folder": folder})
+        return web.json_response({"ok": True, "folder": folder})
+
+    async def note(request: web.Request) -> web.Response:
+        doc = await asyncio.to_thread(_read_json, store.notes_path)
+        root = doc.get("folder") or ""
+        if not root or not os.path.isdir(root):
+            return _err("no_notes_folder", "Choose your notes folder first", 409)
+        try:
+            found = await asyncio.to_thread(notes.read, os.path.realpath(root), request.query.get("link") or "")
+        except notes.NoteError as exc:
+            return _err(exc.code, exc.message, exc.status)
+        return web.json_response({"ok": True, "note": found})
+
     def wrap(handler: Callable[[web.Request], Any], owner_op: str | None = None) -> Callable[..., Any]:
         async def inner(request: web.Request, _ctx: Any = None) -> web.Response:
             try:
@@ -467,4 +495,8 @@ def register_routes(ctx: Any) -> list[Route]:
         Route("GET", "/issue/{id}", wrap(issue)),
         Route("POST", "/issue/{id}/move", wrap(move, "move")),
         Route("GET", "/image", wrap(image)),
+        Route("GET", "/notes", wrap(notes_settings)),
+        Route("POST", "/notes", wrap(save_notes_folder, "save_notes_folder")),
+        # Reads a local file, so it is the dashboard owner's alone too.
+        Route("GET", "/note", wrap(note, "read_note")),
     ]

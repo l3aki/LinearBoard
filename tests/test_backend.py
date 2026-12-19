@@ -334,6 +334,36 @@ class BackendTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((status, body["code"]), (403, "owner_only"))
         self.assertFalse(self.key_file.exists())
 
+    def make_vault(self) -> Path:
+        vault = Path(self.tmp.name) / "vault"
+        (vault / "jobhunt" / "Specs" / "JOB-57").mkdir(parents=True)
+        (vault / "jobhunt" / "Specs" / "JOB-57" / "JOB-57 PRD.md").write_text("# PRD\nBody")
+        (vault / "Other.md").write_text("other")
+        (Path(self.tmp.name) / "secret.md").write_text("outside")
+        (vault / "link.md").symlink_to(Path(self.tmp.name) / "secret.md")
+        return vault
+
+    async def test_notes_need_a_folder_first(self):
+        status, body = await self.call("GET", "/note", params={"link": "x"})
+        self.assertEqual((status, body["code"]), (409, "no_notes_folder"))
+        status, body = await self.call("POST", "/notes", json={"folder": "relative/path"})
+        self.assertEqual((status, body["code"]), (400, "bad_folder"))
+
+    async def test_reads_wiki_links_inside_the_folder_only(self):
+        vault = self.make_vault()
+        status, body = await self.call("POST", "/notes", json={"folder": str(vault)})
+        self.assertEqual(status, 200, body)
+        self.assertIn("save_notes_folder", self.owner_calls)
+        for link in ("jobhunt/Specs/JOB-57/JOB-57 PRD", "jobhunt/Specs/JOB-57/JOB-57 PRD|PRD", "JOB-57 PRD#Scope", str(vault / "jobhunt/Specs/JOB-57/JOB-57 PRD.md")):
+            status, body = await self.call("GET", "/note", params={"link": link})
+            self.assertEqual((status, body["note"]["title"], body["note"]["content"]), (200, "JOB-57 PRD", "# PRD\nBody"), link)
+        for link in ("../secret", str(Path(self.tmp.name) / "secret.md"), "link", "missing", "/etc/passwd"):
+            status, body = await self.call("GET", "/note", params={"link": link})
+            self.assertEqual(status, 404, link)
+        self.owner = False
+        status, body = await self.call("GET", "/note", params={"link": "Other"})
+        self.assertEqual((status, body["code"]), (403, "owner_only"))
+
     async def test_not_connected(self):
         status, body = await self.call("GET", "/board")
         self.assertEqual((status, body["code"]), (409, "not_connected"))

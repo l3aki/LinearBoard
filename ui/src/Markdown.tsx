@@ -1,5 +1,5 @@
 import { MarkdownRenderer, Skeleton } from '@kirocrew/app-sdk/ui'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type MouseEvent } from 'react'
 import type { LinearApi } from './api'
 
 // Linear uploads need the workspace key, and the host's Markdown view refuses media served
@@ -55,15 +55,37 @@ function UploadImage({ api, url, alt }: { api: LinearApi; url: string; alt: stri
   return <img className="lk-img" src={src} alt={alt} />
 }
 
-export function LinearMarkdown({ api, content }: { api: LinearApi; content: string }) {
-  const parts = useMemo(() => splitUploadImages(content), [content])
+// Obsidian-style [[target]], [[target|label]] and [[target#heading]] links become links the
+// page opens itself (see onNote), so a PRD or TRD named in an issue opens inside the app.
+const WIKI_LINK = /(?<!!)\[\[([^\]\n|]+?)(?:\|([^\]\n]+))?\]\]/g
+const NOTE_HREF = '#lk-note='
+
+export function wikiLinksToMarkdown(md: string): string {
+  return md.replace(WIKI_LINK, (_m, target: string, label?: string) => {
+    const name = label?.trim() || target.split('#')[0].split('/').pop()?.trim() || target
+    return `[${name.replace(/[[\]]/g, '')}](${NOTE_HREF}${encodeURIComponent(target.trim())})`
+  })
+}
+
+export function LinearMarkdown({ api, content, onNote }: { api: LinearApi; content: string; onNote?: (link: string) => void }) {
+  const parts = useMemo(() => splitUploadImages(onNote ? wikiLinksToMarkdown(content) : content), [content, onNote])
+  // A Markdown file path chip (e.g. a note's full path in backticks) opens as a note too.
+  const onFileOpen = onNote ? (path: string) => { if (/\.md$/i.test(path)) onNote(path) } : undefined
+  const onClickCapture = (e: MouseEvent<HTMLDivElement>) => {
+    const a = (e.target as HTMLElement).closest('a')
+    const href = a?.getAttribute('href') || ''
+    if (!onNote || !href.startsWith(NOTE_HREF)) return
+    e.preventDefault()
+    e.stopPropagation()
+    onNote(decodeURIComponent(href.slice(NOTE_HREF.length)))
+  }
   return (
-    <>
+    <div className="lk-md" onClickCapture={onClickCapture}>
       {parts.map((p, i) =>
         p.kind === 'img'
           ? <UploadImage key={i} api={api} url={p.url} alt={p.alt} />
-          : p.text.trim() ? <MarkdownRenderer key={i} content={p.text} /> : null,
+          : p.text.trim() ? <MarkdownRenderer key={i} content={p.text} onFileOpen={onFileOpen} /> : null,
       )}
-    </>
+    </div>
   )
 }

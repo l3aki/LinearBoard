@@ -1,9 +1,10 @@
 import { Btn, ErrorNotice, Skeleton } from '@kirocrew/app-sdk/ui'
 import { ArrowLeft, Calendar, Diamond, ExternalLink, FileText, Hexagon, Link as LinkIcon, ListTree, RefreshCw } from 'lucide-react'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { failureOf, relativeTime, shortDate, type Card, type IssueDetail, type LinearApi } from './api'
 import { Avatar, Chip, LabelChip, PriorityChip, ProjectChip } from './Card'
 import { LinearMarkdown } from './Markdown'
+import { NoteView } from './NoteView'
 import { StartSessionButton } from './StartSession'
 import { GithubMark, PRIORITY_LABEL, PriorityIcon, StatusIcon } from './icons'
 
@@ -37,6 +38,14 @@ export function IssueView({ api, card, workspace, onBack }: { api: LinearApi; ca
   }, [api, card.id, card.connection, card.updatedAt])
 
   const shown = issue ?? card
+  // Notes opened from this issue, newest last; Back walks back through them.
+  const [notes, setNotes] = useState<string[]>([])
+  const openNote = useCallback((link: string) => setNotes((n) => [...n, link]), [])
+  useEffect(() => { setNotes([]) }, [card.id])
+  if (notes.length) {
+    const back = notes.length > 1 ? 'Back' : shown.identifier
+    return <NoteView api={api} link={notes[notes.length - 1]} back={back} onBack={() => setNotes((n) => n.slice(0, -1))} onNote={openNote} />
+  }
   const done = issue?.children.filter((c) => c.state.type === 'completed' || c.state.type === 'canceled').length ?? 0
 
   return (
@@ -54,7 +63,7 @@ export function IssueView({ api, card, workspace, onBack }: { api: LinearApi; ca
           {error && <ErrorNotice title="Could not load the issue" message={error} impact="partial" />}
           {!issue && !error && <Skeleton style={{ height: 120 }} />}
           {issue?.description && (
-            <div className="lk-section"><LinearMarkdown api={api} content={issue.description} /></div>
+            <div className="lk-section"><LinearMarkdown api={api} content={issue.description} onNote={openNote} /></div>
           )}
 
           {issue && issue.children.length > 0 && (
@@ -117,7 +126,7 @@ export function IssueView({ api, card, workspace, onBack }: { api: LinearApi; ca
                     <span className="lk-author">{c.user?.name ?? 'Someone'}</span>
                     <span className="lk-time">{relativeTime(c.createdAt)}</span>
                   </div>
-                  <LinearMarkdown api={api} content={c.body} />
+                  <LinearMarkdown api={api} content={c.body} onNote={openNote} />
                 </div>
               ))}
             </>

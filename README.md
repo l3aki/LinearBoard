@@ -10,6 +10,8 @@ Your Linear issues as a Kanban board inside Kiro Crew. LinearBoard is an indepen
 - **Kiro → Linear.** Drag a card to another column and the issue's state changes in Linear at once. If Linear refuses, the card goes back and a notice shows Linear's message.
 - **Linear → Kiro.** While the board is open and visible, the app asks Linear every 15 seconds for issues changed since its last read. The last synced board shows at once when you open the page and updates when fresh data arrives.
 - **Issue view.** Click a card to read the issue inside Kiro: description and comments with their images, sub-issues, attachments, activity and properties.
+- **Notes.** `[[wiki links]]` and `.md` file paths in an issue (a PRD, a TRD) open inside the app, read from a notes folder you choose once, such as an Obsidian vault. Only `.md` files inside that folder are opened.
+- **Linear links in chats.** A `linear.app` issue link in a chat can open in this app instead of the browser. Kiro asks the first time; the owner approves the `linear.app` host on the app's page.
 - **Hide columns.** Hide a column from its header; hidden columns wait under **Hidden columns** at the end of the board.
 - **Several workspaces.** A Linear personal API key belongs to one workspace. Add each workspace with its own key and switch between them above the board.
 

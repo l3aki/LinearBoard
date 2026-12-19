@@ -34,6 +34,9 @@ var linearApi = (get) => ({
 	cachedBoard: () => get().get(`${BASE}/board/cached`),
 	changes: (cid, since) => get().get(`${BASE}/connections/${q(cid)}/changes?since=${q(since)}`),
 	issue: (id, cid) => get().get(`${BASE}/issue/${q(id)}?connection=${q(cid)}`),
+	notesFolder: () => get().get(`${BASE}/notes`),
+	saveNotesFolder: (folder) => get().post(`${BASE}/notes`, { folder }),
+	note: (link) => get().get(`${BASE}/note?link=${q(link)}`),
 	move: (id, cid, stateId) => get().post(`${BASE}/issue/${q(id)}/move`, {
 		state_id: stateId,
 		connection: cid
@@ -741,13 +744,178 @@ function UploadImage({ api, url, alt }) {
 		alt
 	});
 }
-function LinearMarkdown({ api, content }) {
-	const parts = useMemo(() => splitUploadImages(content), [content]);
-	return /* @__PURE__ */ jsx(Fragment, { children: parts.map((p, i) => p.kind === "img" ? /* @__PURE__ */ jsx(UploadImage, {
+var WIKI_LINK = /(?<!!)\[\[([^\]\n|]+?)(?:\|([^\]\n]+))?\]\]/g;
+var NOTE_HREF = "#lk-note=";
+function wikiLinksToMarkdown(md) {
+	return md.replace(WIKI_LINK, (_m, target, label) => {
+		return `[${(label?.trim() || target.split("#")[0].split("/").pop()?.trim() || target).replace(/[[\]]/g, "")}](${NOTE_HREF}${encodeURIComponent(target.trim())})`;
+	});
+}
+function LinearMarkdown({ api, content, onNote }) {
+	const parts = useMemo(() => splitUploadImages(onNote ? wikiLinksToMarkdown(content) : content), [content, onNote]);
+	const onFileOpen = onNote ? (path) => {
+		if (/\.md$/i.test(path)) onNote(path);
+	} : void 0;
+	const onClickCapture = (e) => {
+		const href = e.target.closest("a")?.getAttribute("href") || "";
+		if (!onNote || !href.startsWith(NOTE_HREF)) return;
+		e.preventDefault();
+		e.stopPropagation();
+		onNote(decodeURIComponent(href.slice(9)));
+	};
+	return /* @__PURE__ */ jsx("div", {
+		className: "lk-md",
+		onClickCapture,
+		children: parts.map((p, i) => p.kind === "img" ? /* @__PURE__ */ jsx(UploadImage, {
+			api,
+			url: p.url,
+			alt: p.alt
+		}, i) : p.text.trim() ? /* @__PURE__ */ jsx(MarkdownRenderer, {
+			content: p.text,
+			onFileOpen
+		}, i) : null)
+	});
+}
+// src/NoteView.tsx
+/** A note linked from an issue (a PRD, a TRD), read from the owner's notes folder. */
+function NoteView({ api, link, back, onBack, onNote }) {
+	const [note, setNote] = useState(null);
+	const [error, setError] = useState(null);
+	const [attempt, setAttempt] = useState(0);
+	useEffect(() => {
+		let live = true;
+		setNote(null);
+		setError(null);
+		api.note(link).then((r) => {
+			if (live) setNote(r.note);
+		}, (err) => {
+			if (live) setError(failureOf(err));
+		});
+		return () => {
+			live = false;
+		};
+	}, [
 		api,
-		url: p.url,
-		alt: p.alt
-	}, i) : p.text.trim() ? /* @__PURE__ */ jsx(MarkdownRenderer, { content: p.text }, i) : null) });
+		link,
+		attempt
+	]);
+	return /* @__PURE__ */ jsxs("div", {
+		className: "lk-root",
+		children: [
+			/* @__PURE__ */ jsxs("div", {
+				className: "lk-issue-bar",
+				children: [/* @__PURE__ */ jsxs(Btn, {
+					onClick: onBack,
+					children: [
+						/* @__PURE__ */ jsx(ArrowLeft, {
+							size: 14,
+							"aria-hidden": true
+						}),
+						" ",
+						back
+					]
+				}), /* @__PURE__ */ jsx("span", {
+					className: "lk-crumb",
+					children: note?.relative ?? link
+				})]
+			}),
+			/* @__PURE__ */ jsx("div", {
+				className: "lk-issue",
+				children: /* @__PURE__ */ jsxs("div", {
+					className: "lk-issue-main",
+					children: [
+						error?.code !== "no_notes_folder" && /* @__PURE__ */ jsx("h1", {
+							className: "lk-issue-title",
+							children: note?.title ?? link.split("|")[0].split("#")[0].split("/").pop()
+						}),
+						!note && !error && /* @__PURE__ */ jsx(Skeleton, { style: { height: 120 } }),
+						error && error.code !== "no_notes_folder" && /* @__PURE__ */ jsx(ErrorNotice, {
+							impact: "partial",
+							title: "Could not open the note",
+							message: error.error || "Try again."
+						}),
+						note && /* @__PURE__ */ jsx(LinearMarkdown, {
+							api,
+							content: note.content,
+							onNote
+						})
+					]
+				})
+			}),
+			error?.code === "no_notes_folder" && /* @__PURE__ */ jsx(NotesFolderDialog, {
+				api,
+				onClose: onBack,
+				onSaved: () => setAttempt((n) => n + 1)
+			})
+		]
+	});
+}
+function NotesFolderDialog({ api, onClose, onSaved }) {
+	const [folder, setFolder] = useState("");
+	const [busy, setBusy] = useState(false);
+	const [error, setError] = useState(null);
+	const save = async () => {
+		setBusy(true);
+		setError(null);
+		try {
+			await api.saveNotesFolder(folder.trim());
+			onSaved();
+		} catch (err) {
+			setError(failureOf(err).error || "Could not save the folder");
+		} finally {
+			setBusy(false);
+		}
+	};
+	return /* @__PURE__ */ jsx(Modal, {
+		open: true,
+		onClose,
+		title: "Choose your notes folder",
+		maxWidth: 512,
+		dismissDisabled: busy,
+		footer: /* @__PURE__ */ jsxs("div", {
+			className: "lk-footer",
+			children: [/* @__PURE__ */ jsx(Btn, {
+				onClick: onClose,
+				disabled: busy,
+				children: "Cancel"
+			}), /* @__PURE__ */ jsx(Btn, {
+				primary: true,
+				onClick: () => void save(),
+				disabled: !folder.trim() || busy,
+				busy,
+				children: "Open note"
+			})]
+		}),
+		children: /* @__PURE__ */ jsxs("div", {
+			className: "lk-dialog-body",
+			children: [/* @__PURE__ */ jsx("p", {
+				className: "lk-intro",
+				children: "Links like [[Specs/PRD]] in an issue point to Markdown notes, for example in an Obsidian vault. Enter the full path of that folder. Only .md files inside it are opened."
+			}), /* @__PURE__ */ jsxs("div", {
+				className: `lk-field${error ? " is-error" : ""}`,
+				children: [
+					/* @__PURE__ */ jsx("label", {
+						className: "lk-field-label",
+						htmlFor: "lk-notes-folder",
+						children: "Notes folder"
+					}),
+					/* @__PURE__ */ jsx(Input, {
+						id: "lk-notes-folder",
+						value: folder,
+						onChange: (e) => setFolder(e.target.value),
+						placeholder: "/Users/you/Documents/Vault",
+						onKeyDown: (e) => {
+							if (e.key === "Enter" && folder.trim()) save();
+						}
+					}),
+					error && /* @__PURE__ */ jsx("span", {
+						className: "lk-field-help",
+						children: error
+					})
+				]
+			})]
+		})
+	});
 }
 // src/StartSession.tsx
 var FOLDER_KEY = "linear-kanban:chat-folders";
@@ -949,6 +1117,21 @@ function IssueView({ api, card, workspace, onBack }) {
 		card.updatedAt
 	]);
 	const shown = issue ?? card;
+	const [notes, setNotes] = useState([]);
+	const openNote = useCallback((link) => setNotes((n) => [...n, link]), []);
+	useEffect(() => {
+		setNotes([]);
+	}, [card.id]);
+	if (notes.length) {
+		const back = notes.length > 1 ? "Back" : shown.identifier;
+		return /* @__PURE__ */ jsx(NoteView, {
+			api,
+			link: notes[notes.length - 1],
+			back,
+			onBack: () => setNotes((n) => n.slice(0, -1)),
+			onNote: openNote
+		});
+	}
 	const done = issue?.children.filter((c) => c.state.type === "completed" || c.state.type === "canceled").length ?? 0;
 	return /* @__PURE__ */ jsxs("div", {
 		className: "lk-root",
@@ -1000,7 +1183,8 @@ function IssueView({ api, card, workspace, onBack }) {
 						className: "lk-section",
 						children: /* @__PURE__ */ jsx(LinearMarkdown, {
 							api,
-							content: issue.description
+							content: issue.description,
+							onNote: openNote
 						})
 					}),
 					issue && issue.children.length > 0 && /* @__PURE__ */ jsxs("section", {
@@ -1110,7 +1294,8 @@ function IssueView({ api, card, workspace, onBack }) {
 								]
 							}), /* @__PURE__ */ jsx(LinearMarkdown, {
 								api,
-								content: c.body
+								content: c.body,
+								onNote: openNote
 							})]
 						}, c.id))
 					] })
@@ -1358,6 +1543,21 @@ function useStyles() {
 }
 var lastStatus = null;
 var lastBoard = null;
+/** `https://linear.app/<workspace>/issue/<ID>/...` from the page's ?url=, else null. */
+function linkedIssue(search) {
+	const raw = new URLSearchParams(search).get("url");
+	if (!raw) return null;
+	try {
+		const u = new URL(raw);
+		const m = u.hostname === "linear.app" && u.pathname.match(/^\/([^/]+)\/issue\/([A-Za-z][A-Za-z0-9]*-\d+)(?:\/|$)/);
+		return m ? {
+			workspace: m[1],
+			identifier: m[2].toUpperCase()
+		} : null;
+	} catch {
+		return null;
+	}
+}
 var openExternal = (url) => window.open(url, "_blank", "noopener,noreferrer");
 var subtitle = (connections) => `Issues from ${connections.map(orgLabel).join(", ") || "Linear"}, by workflow state`;
 function LinearKanban() {
@@ -1422,6 +1622,13 @@ function LinearKanban() {
 	useEffect(() => {
 		loadStatus();
 	}, [loadStatus]);
+	const [linked] = useState(() => linkedIssue(window.location.search));
+	useEffect(() => {
+		if (!linked) return;
+		const u = new URL(window.location.href);
+		u.searchParams.delete("url");
+		window.history.replaceState(window.history.state, "", u.pathname + u.search + u.hash);
+	}, [linked]);
 	useEffect(() => {
 		if (lastBoard) return;
 		api.cachedBoard().then((r) => {
@@ -1435,6 +1642,27 @@ function LinearKanban() {
 		lastBoard = board;
 	}, [board]);
 	const connections = status?.connections ?? [];
+	const linkHandled = useRef(false);
+	useEffect(() => {
+		if (!linked || !status || linkHandled.current) return;
+		linkHandled.current = true;
+		const conn = status.connections.find((c) => c.organization?.urlKey === linked.workspace);
+		if (!conn) {
+			setToast({
+				title: `Could not open ${linked.identifier}`,
+				message: `The Linear workspace "${linked.workspace}" is not connected. Add it with Add workspace, or open the link in your browser.`
+			});
+			return;
+		}
+		api.issue(linked.identifier, conn.id).then((r) => setOpen(r.issue), (err) => setToast({
+			title: `Could not open ${linked.identifier}`,
+			message: failureOf(err).error || "Try again."
+		}));
+	}, [
+		linked,
+		status,
+		api
+	]);
 	const ready = connections.some((c) => c.projects.length > 0);
 	const statusKey = connections.map((c) => `${c.id}:${c.projects.map((p) => p.id).join(",")}`).join("|");
 	useEffect(() => {
@@ -1881,4 +2109,4 @@ function LinearKanban() {
 		]
 	});
 }
-export { LinearKanban as default };
+export { LinearKanban as default, linkedIssue };
