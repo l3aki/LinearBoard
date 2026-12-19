@@ -101,6 +101,8 @@ export const linearApi = (get: () => AppApi) => ({
   saveProjects: (cid: string, projects: ProjectRef[]) => get().post<{ connection: Connection }>(`${BASE}/connections/${q(cid)}/projects`, { projects }),
   disconnect: (cid: string) => get().del(`${BASE}/connections/${q(cid)}`),
   board: () => get().get<Board>(`${BASE}/board`),
+  /** One Linear upload through the app's /image route (uploads need the key). */
+  image: (url: string) => get().raw(`${BASE}/image?url=${q(url)}`).then((r) => r.blob()),
   cachedBoard: () => get().get<{ board: Board | null }>(`${BASE}/board/cached`),
   changes: (cid: string, since: string) => get().get<Changes>(`${BASE}/connections/${q(cid)}/changes?since=${q(since)}`),
   issue: (id: string, cid: string) => get().get<{ issue: IssueDetail }>(`${BASE}/issue/${q(id)}?connection=${q(cid)}`),
@@ -110,12 +112,7 @@ export const linearApi = (get: () => AppApi) => ({
 export type LinearApi = ReturnType<typeof linearApi>
 
 export const orgLabel = (c: { organization: Organization | null } | null | undefined) =>
-  c?.organization?.urlKey || c?.organization?.name || 'Linear'
-
-/** Linear uploads need the key, so images go through the app's own proxy route. */
-export function proxiedMarkdown(md: string): string {
-  return md.replace(/https:\/\/uploads\.linear\.app\/[^\s)"'>]+/g, (url) => `${BASE}/image?url=${q(url)}`)
-}
+  c?.organization?.name || c?.organization?.urlKey || 'Linear'
 
 const DAY = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' })
 export const shortDate = (iso: string | null | undefined) => (iso ? DAY.format(new Date(iso)) : '')

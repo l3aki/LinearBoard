@@ -25,7 +25,7 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
-from urllib.parse import urlparse
+from urllib.parse import unquote, urlparse
 
 from aiohttp import web
 
@@ -418,8 +418,12 @@ def register_routes(ctx: Any) -> list[Route]:
         parsed = urlparse(url)
         if parsed.scheme != "https" or parsed.hostname != linear.UPLOADS_HOST or parsed.port not in (None, 443):
             return _err("bad_url", "Only Linear uploads are proxied", 400)
-        # Upload paths start with the workspace id, which picks the key.
-        cid = parsed.path.lstrip("/").split("/", 1)[0]
+        # Upload paths start with the workspace id, which picks the key. Refuse dot
+        # segments so the id read here is the one Linear sees after normalising.
+        parts = unquote(parsed.path).split("/")[1:]
+        if not parts or any(p in ("", ".", "..") or "\\" in p for p in parts):
+            return _err("bad_url", "Only Linear uploads are proxied", 400)
+        cid = parts[0]
         keys, _ = await store.load()
         if cid not in keys:
             return _err("not_connected", "This workspace is not connected", 404)
@@ -433,9 +437,18 @@ def register_routes(ctx: Any) -> list[Route]:
             "X-Content-Type-Options": "nosniff",
         })
 
-    def wrap(handler: Callable[[web.Request], Any]) -> Callable[..., Any]:
+    def wrap(handler: Callable[[web.Request], Any], owner_op: str | None = None) -> Callable[..., Any]:
         async def inner(request: web.Request, _ctx: Any = None) -> web.Response:
             try:
+                # Routes that change Linear or the saved keys are for the dashboard owner.
+                # An app token carries an `app` claim and is already confined by the host.
+                if owner_op and not request.get("app"):
+                    gate = getattr(ctx, "require_owner", None)
+                    if gate is None:
+                        return _err("owner_only", "owner authorization required", 403)
+                    denied = await gate(request, owner_op)
+                    if denied is not None:
+                        return denied
                 return await handler(request)
             except Exception:  # noqa: BLE001 - never leak a traceback (or a key) to the page
                 logger.exception("linear-kanban: %s failed", handler.__name__)
@@ -444,14 +457,14 @@ def register_routes(ctx: Any) -> list[Route]:
 
     return [
         Route("GET", "/status", wrap(status)),
-        Route("POST", "/connect", wrap(connect)),
+        Route("POST", "/connect", wrap(connect, "connect")),
         Route("GET", "/connections/{cid}/projects", wrap(list_projects)),
-        Route("POST", "/connections/{cid}/projects", wrap(save_projects)),
-        Route("DELETE", "/connections/{cid}", wrap(disconnect)),
+        Route("POST", "/connections/{cid}/projects", wrap(save_projects, "save_projects")),
+        Route("DELETE", "/connections/{cid}", wrap(disconnect, "disconnect")),
         Route("GET", "/connections/{cid}/changes", wrap(changes)),
         Route("GET", "/board", wrap(board)),
         Route("GET", "/board/cached", wrap(cached_board)),
         Route("GET", "/issue/{id}", wrap(issue)),
-        Route("POST", "/issue/{id}/move", wrap(move)),
+        Route("POST", "/issue/{id}/move", wrap(move, "move")),
         Route("GET", "/image", wrap(image)),
     ]

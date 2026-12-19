@@ -1,8 +1,9 @@
-import { Btn, ErrorNotice, MarkdownRenderer, Skeleton } from '@kirocrew/app-sdk/ui'
+import { Btn, ErrorNotice, Skeleton } from '@kirocrew/app-sdk/ui'
 import { ArrowLeft, Calendar, Diamond, ExternalLink, FileText, Hexagon, Link as LinkIcon, ListTree, RefreshCw } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
-import { failureOf, proxiedMarkdown, relativeTime, shortDate, type Card, type IssueDetail, type LinearApi } from './api'
+import { failureOf, relativeTime, shortDate, type Card, type IssueDetail, type LinearApi } from './api'
 import { Avatar, Chip, LabelChip, PriorityChip, ProjectChip } from './Card'
+import { LinearMarkdown } from './Markdown'
 import { GithubMark, PRIORITY_LABEL, PriorityIcon, StatusIcon } from './icons'
 
 const muted = { color: 'var(--muted)' }
@@ -50,7 +51,7 @@ export function IssueView({ api, card, onBack }: { api: LinearApi; card: Card; o
           {error && <ErrorNotice title="Could not load the issue" message={error} impact="partial" />}
           {!issue && !error && <Skeleton style={{ height: 120 }} />}
           {issue?.description && (
-            <div className="lk-section"><MarkdownRenderer content={proxiedMarkdown(issue.description)} /></div>
+            <div className="lk-section"><LinearMarkdown api={api} content={issue.description} /></div>
           )}
 
           {issue && issue.children.length > 0 && (
@@ -113,7 +114,7 @@ export function IssueView({ api, card, onBack }: { api: LinearApi; card: Card; o
                     <span className="lk-author">{c.user?.name ?? 'Someone'}</span>
                     <span className="lk-time">{relativeTime(c.createdAt)}</span>
                   </div>
-                  <MarkdownRenderer content={proxiedMarkdown(c.body)} />
+                  <LinearMarkdown api={api} content={c.body} />
                 </div>
               ))}
             </>

@@ -47,6 +47,9 @@ export const CSS = `
 .lk-crumb { font-size:13px; line-height:20px; color:var(--muted); }
 .lk-issue { display:flex; gap:24px; align-items:flex-start; padding:12px 24px 24px; flex:1; min-height:0; }
 .lk-issue-main { flex:1; min-width:0; display:flex; flex-direction:column; gap:16px; overflow-y:auto; max-height:100%; padding-right:4px; }
+.lk-img { display:block; max-width:100%; height:auto; border-radius:var(--radius-lg); }
+.lk-img-skel { height:160px; width:100%; border-radius:var(--radius-lg); }
+.lk-img-link { font-size:13px; line-height:20px; color:var(--accent); }
 .lk-issue-title { font-size:24px; line-height:32px; font-weight:700; color:var(--text-strong); margin:0; }
 .lk-section { display:flex; flex-direction:column; gap:8px; }
 .lk-section-head { display:flex; align-items:center; gap:8px; }

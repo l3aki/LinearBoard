@@ -29,6 +29,8 @@ var linearApi = (get) => ({
 	saveProjects: (cid, projects) => get().post(`${BASE}/connections/${q(cid)}/projects`, { projects }),
 	disconnect: (cid) => get().del(`${BASE}/connections/${q(cid)}`),
 	board: () => get().get(`${BASE}/board`),
+	/** One Linear upload through the app's /image route (uploads need the key). */
+	image: (url) => get().raw(`${BASE}/image?url=${q(url)}`).then((r) => r.blob()),
 	cachedBoard: () => get().get(`${BASE}/board/cached`),
 	changes: (cid, since) => get().get(`${BASE}/connections/${q(cid)}/changes?since=${q(since)}`),
 	issue: (id, cid) => get().get(`${BASE}/issue/${q(id)}?connection=${q(cid)}`),
@@ -37,11 +39,7 @@ var linearApi = (get) => ({
 		connection: cid
 	})
 });
-var orgLabel = (c) => c?.organization?.urlKey || c?.organization?.name || "Linear";
-/** Linear uploads need the key, so images go through the app's own proxy route. */
-function proxiedMarkdown(md) {
-	return md.replace(/https:\/\/uploads\.linear\.app\/[^\s)"'>]+/g, (url) => `${BASE}/image?url=${q(url)}`);
-}
+var orgLabel = (c) => c?.organization?.name || c?.organization?.urlKey || "Linear";
 var DAY = new Intl.DateTimeFormat("en-US", {
 	month: "short",
 	day: "numeric"
@@ -685,6 +683,72 @@ function ConnectionDialog({ api, connections, onClose, onSaved, onDisconnected }
 		})
 	});
 }
+// src/Markdown.tsx
+var UPLOAD_IMAGE = /!\[([^\]]*)\]\((https:\/\/uploads\.linear\.app\/[^\s)]+)(?:\s+"[^"]*")?\)/g;
+function splitUploadImages(md) {
+	const parts = [];
+	let last = 0;
+	for (const m of md.matchAll(UPLOAD_IMAGE)) {
+		const at = m.index ?? 0;
+		if (at > last) parts.push({
+			kind: "md",
+			text: md.slice(last, at)
+		});
+		parts.push({
+			kind: "img",
+			url: m[2],
+			alt: m[1]
+		});
+		last = at + m[0].length;
+	}
+	if (last < md.length) parts.push({
+		kind: "md",
+		text: md.slice(last)
+	});
+	return parts;
+}
+function UploadImage({ api, url, alt }) {
+	const [src, setSrc] = useState(null);
+	const [failed, setFailed] = useState(false);
+	useEffect(() => {
+		let live = true;
+		let objectUrl = null;
+		setSrc(null);
+		setFailed(false);
+		api.image(url).then((blob) => {
+			objectUrl = URL.createObjectURL(blob);
+			if (live) setSrc(objectUrl);
+			else URL.revokeObjectURL(objectUrl);
+		}, () => {
+			if (live) setFailed(true);
+		});
+		return () => {
+			live = false;
+			if (objectUrl) URL.revokeObjectURL(objectUrl);
+		};
+	}, [api, url]);
+	if (failed) return /* @__PURE__ */ jsxs("a", {
+		className: "lk-img-link",
+		href: url,
+		target: "_blank",
+		rel: "noopener noreferrer",
+		children: [alt || "Image", " (open in Linear)"]
+	});
+	if (!src) return /* @__PURE__ */ jsx(Skeleton, { className: "lk-img-skel" });
+	return /* @__PURE__ */ jsx("img", {
+		className: "lk-img",
+		src,
+		alt
+	});
+}
+function LinearMarkdown({ api, content }) {
+	const parts = useMemo(() => splitUploadImages(content), [content]);
+	return /* @__PURE__ */ jsx(Fragment, { children: parts.map((p, i) => p.kind === "img" ? /* @__PURE__ */ jsx(UploadImage, {
+		api,
+		url: p.url,
+		alt: p.alt
+	}, i) : p.text.trim() ? /* @__PURE__ */ jsx(MarkdownRenderer, { content: p.text }, i) : null) });
+}
 // src/IssueView.tsx
 var muted = { color: "var(--muted)" };
 function Prop({ label, children }) {
@@ -778,7 +842,10 @@ function IssueView({ api, card, onBack }) {
 					!issue && !error && /* @__PURE__ */ jsx(Skeleton, { style: { height: 120 } }),
 					issue?.description && /* @__PURE__ */ jsx("div", {
 						className: "lk-section",
-						children: /* @__PURE__ */ jsx(MarkdownRenderer, { content: proxiedMarkdown(issue.description) })
+						children: /* @__PURE__ */ jsx(LinearMarkdown, {
+							api,
+							content: issue.description
+						})
 					}),
 					issue && issue.children.length > 0 && /* @__PURE__ */ jsxs("section", {
 						className: "lk-section",
@@ -885,7 +952,10 @@ function IssueView({ api, card, onBack }) {
 										children: relativeTime(c.createdAt)
 									})
 								]
-							}), /* @__PURE__ */ jsx(MarkdownRenderer, { content: proxiedMarkdown(c.body) })]
+							}), /* @__PURE__ */ jsx(LinearMarkdown, {
+								api,
+								content: c.body
+							})]
 						}, c.id))
 					] })
 				]
@@ -1043,6 +1113,9 @@ var CSS = `
 .lk-crumb { font-size:13px; line-height:20px; color:var(--muted); }
 .lk-issue { display:flex; gap:24px; align-items:flex-start; padding:12px 24px 24px; flex:1; min-height:0; }
 .lk-issue-main { flex:1; min-width:0; display:flex; flex-direction:column; gap:16px; overflow-y:auto; max-height:100%; padding-right:4px; }
+.lk-img { display:block; max-width:100%; height:auto; border-radius:var(--radius-lg); }
+.lk-img-skel { height:160px; width:100%; border-radius:var(--radius-lg); }
+.lk-img-link { font-size:13px; line-height:20px; color:var(--accent); }
 .lk-issue-title { font-size:24px; line-height:32px; font-weight:700; color:var(--text-strong); margin:0; }
 .lk-section { display:flex; flex-direction:column; gap:8px; }
 .lk-section-head { display:flex; align-items:center; gap:8px; }
@@ -1295,15 +1368,16 @@ function LinearKanban() {
 				...b,
 				issues: b.issues.map((i) => i.id === issue.id ? r.issue : i)
 			});
-		} catch {
+		} catch (err) {
 			setBoard((b) => b && {
 				...b,
 				issues: b.issues.map((i) => i.id === issue.id ? before : i)
 			});
 			setSync("failed");
+			const why = failureOf(err).error;
 			setToast({
 				title: `Could not move ${issue.identifier}`,
-				message: "The change was reverted. Try again."
+				message: why ? `${why.replace(/\.$/, "")}. The change was reverted.` : "The change was reverted. Try again."
 			});
 		}
 	};

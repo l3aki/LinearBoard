@@ -16,6 +16,7 @@ import aiohttp
 
 API_URL = "https://api.linear.app/graphql"
 UPLOADS_HOST = "uploads.linear.app"
+IMAGE_LIMIT = 10 * 1024 * 1024
 TIMEOUT = aiohttp.ClientTimeout(total=20)
 
 # Workflow-state types in Linear's own board order.
@@ -93,10 +94,12 @@ async def fetch_image(api_key: str, url: str) -> tuple[bytes, str]:
                 ctype = resp.headers.get("Content-Type", "").split(";")[0].strip().lower()
                 if not ctype.startswith("image/") or ctype == "image/svg+xml":
                     raise LinearError("linear", "Not an image", 415)
-                body = await resp.content.read(10 * 1024 * 1024 + 1)
-                if len(body) > 10 * 1024 * 1024:
-                    raise LinearError("linear", "Image is larger than 10 MB", 413)
-                return body, ctype
+                body = bytearray()
+                async for chunk in resp.content.iter_chunked(64 * 1024):
+                    body += chunk
+                    if len(body) > IMAGE_LIMIT:
+                        raise LinearError("linear", "Image is larger than 10 MB", 413)
+                return bytes(body), ctype
     except LinearError:
         raise
     except (aiohttp.ClientError, asyncio.TimeoutError) as exc:

@@ -171,10 +171,11 @@ export default function LinearKanban() {
     try {
       const r = await api.move(issue.id, issue.connection, stateId)
       setBoard((b) => b && { ...b, issues: b.issues.map((i) => (i.id === issue.id ? r.issue : i)) })
-    } catch {
+    } catch (err) {
       setBoard((b) => b && { ...b, issues: b.issues.map((i) => (i.id === issue.id ? before : i)) })
       setSync('failed')
-      setToast({ title: `Could not move ${issue.identifier}`, message: 'The change was reverted. Try again.' })
+      const why = failureOf(err).error
+      setToast({ title: `Could not move ${issue.identifier}`, message: why ? `${why.replace(/\.$/, '')}. The change was reverted.` : 'The change was reverted. Try again.' })
     }
   }
 

@@ -122,7 +122,14 @@ class FakeLinear:
 class BackendTest(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
-        self.ctx = types.SimpleNamespace(data_dir=Path(self.tmp.name) / "data")
+        self.owner_calls: list[str] = []
+        self.owner = True
+
+        async def require_owner(request, operation):
+            self.owner_calls.append(operation)
+            return None if self.owner else web.json_response({"code": "owner_only"}, status=403)
+
+        self.ctx = types.SimpleNamespace(data_dir=Path(self.tmp.name) / "data", require_owner=require_owner)
         self.fake = FakeLinear()
         self._real_gql = linear.gql
         linear.gql = self.fake  # routes calls linear.gql through the module
@@ -299,6 +306,34 @@ class BackendTest(unittest.IsolatedAsyncioTestCase):
         status, body = await self.call("GET", "/image", params={"url": "https://uploads.linear.app/oZ/x"})
         self.assertEqual((status, body["code"]), (404, "not_connected"))
 
+    async def test_image_proxy_refuses_dot_segments(self):
+        await self.connect()
+        for url in ("https://uploads.linear.app/oA/../oB/x.png", "https://uploads.linear.app/oA/%2e%2e/oB/x.png", "https://uploads.linear.app/./oA/x.png", "https://uploads.linear.app//oA/x.png"):
+            status, body = await self.call("GET", "/image", params={"url": url})
+            self.assertEqual((status, body["code"]), (400, "bad_url"), url)
+
+    async def test_writes_need_the_dashboard_owner(self):
+        await self.connect(KEY_A, ["pA"])
+        self.assertEqual(self.owner_calls, ["connect", "save_projects"])
+        self.owner = False
+        for method, path, kw in (
+            ("POST", "/connect", {"json": {"api_key": KEY_B}}),
+            ("POST", "/connections/oA/projects", {"json": {"projects": []}}),
+            ("DELETE", "/connections/oA", {}),
+            ("POST", "/issue/i1/move", {"json": {"state_id": "s2", "connection": "oA"}}),
+        ):
+            status, body = await self.call(method, path, **kw)
+            self.assertEqual((status, body["code"]), (403, "owner_only"), path)
+        self.assertEqual(json.loads(self.key_file.read_text())["connections"], {"oA": KEY_A})
+        status, _ = await self.call("GET", "/board")
+        self.assertEqual(status, 200, "reads stay open")
+
+    async def test_writes_fail_closed_without_the_gate(self):
+        del self.ctx.require_owner
+        status, body = await self.call("POST", "/connect", json={"api_key": KEY_A})
+        self.assertEqual((status, body["code"]), (403, "owner_only"))
+        self.assertFalse(self.key_file.exists())
+
     async def test_not_connected(self):
         status, body = await self.call("GET", "/board")
         self.assertEqual((status, body["code"]), (409, "not_connected"))
@@ -366,6 +401,44 @@ class GqlErrorMappingTest(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(linear.LinearError) as cm:
             await linear.gql(KEY_A, "{ ok }")
         self.assertEqual((cm.exception.code, cm.exception.message), ("linear", "Could not find referenced Issue."))
+
+
+class FetchImageTest(unittest.IsolatedAsyncioTestCase):
+    """linear.fetch_image reads the whole body, so the size limit holds."""
+
+    async def asyncSetUp(self) -> None:
+        self.size = 0
+
+        async def handler(request):
+            resp = web.StreamResponse(headers={"Content-Type": "image/png"})
+            await resp.prepare(request)
+            sent = 0
+            while sent < self.size:
+                n = min(64 * 1024, self.size - sent)
+                await resp.write(b"x" * n)
+                sent += n
+            await resp.write_eof()
+            return resp
+
+        app = web.Application()
+        app.router.add_get("/img", handler)
+        self.server = TestServer(app)
+        await self.server.start_server()
+        self.url = str(self.server.make_url("/img"))
+
+    async def asyncTearDown(self) -> None:
+        await self.server.close()
+
+    async def test_reads_the_whole_image(self):
+        self.size = 3 * 1024 * 1024 + 7
+        body, ctype = await linear.fetch_image(KEY_A, self.url)
+        self.assertEqual((len(body), ctype), (self.size, "image/png"))
+
+    async def test_refuses_images_over_10_mb(self):
+        self.size = 11 * 1024 * 1024
+        with self.assertRaises(linear.LinearError) as cm:
+            await linear.fetch_image(KEY_A, self.url)
+        self.assertEqual(cm.exception.status, 413)
 
 
 if __name__ == "__main__":
