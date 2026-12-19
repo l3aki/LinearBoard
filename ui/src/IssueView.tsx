@@ -1,27 +1,14 @@
-import { useChatLauncher } from '@kirocrew/app-sdk'
 import { Btn, ErrorNotice, Skeleton } from '@kirocrew/app-sdk/ui'
 import { ArrowLeft, Calendar, Diamond, ExternalLink, FileText, Hexagon, Link as LinkIcon, ListTree, RefreshCw } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { failureOf, relativeTime, shortDate, type Card, type IssueDetail, type LinearApi } from './api'
 import { Avatar, Chip, LabelChip, PriorityChip, ProjectChip } from './Card'
 import { LinearMarkdown } from './Markdown'
+import { StartSessionButton } from './StartSession'
 import { GithubMark, PRIORITY_LABEL, PriorityIcon, StatusIcon } from './icons'
 
 const muted = { color: 'var(--muted)' }
 
-// The first message of a new Kiro chat about this issue. A closed issue (completed or
-// canceled) is summarised; any other state (triage, backlog, unstarted, started) is worked on.
-export function sessionPrompt(issue: Card, description: string): string {
-  const closed = issue.state.type === 'completed' || issue.state.type === 'canceled'
-  const task = closed
-    ? `This issue is ${issue.state.name}. Summarize it: what it was about, what was decided and what was done. Do not change any code.`
-    : `This issue is in ${issue.state.name}. Start working on it: read it, find the code it touches, and do the work it describes.`
-  const lines = [`Linear issue ${issue.identifier}: ${issue.title}`, issue.url]
-  if (issue.project?.name) lines.push(`Project: ${issue.project.name}`)
-  lines.push('', task)
-  if (description.trim()) lines.push('', 'Description:', description.trim())
-  return lines.join('\n')
-}
 
 function Prop({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -38,8 +25,7 @@ function attachmentIcon(source: string | null, url: string) {
   return <LinkIcon size={16} style={muted} aria-hidden />
 }
 
-export function IssueView({ api, card, onBack }: { api: LinearApi; card: Card; onBack: () => void }) {
-  const { openChat } = useChatLauncher()
+export function IssueView({ api, card, workspace, onBack }: { api: LinearApi; card: Card; workspace: string; onBack: () => void }) {
   const [issue, setIssue] = useState<IssueDetail | null>(null)
   const [error, setError] = useState<string | null>(null)
   useEffect(() => {
@@ -59,7 +45,7 @@ export function IssueView({ api, card, onBack }: { api: LinearApi; card: Card; o
         <Btn onClick={onBack}><ArrowLeft size={14} aria-hidden /> Board</Btn>
         <span className="lk-crumb">{shown.project?.name ? `${shown.project.name} / ` : ''}{shown.identifier}</span>
         <span className="lk-spacer" />
-        <Btn disabled={!issue} onClick={() => issue && openChat({ message: sessionPrompt(shown, issue.description) })}>Start session</Btn>
+        <StartSessionButton issue={shown} description={issue ? issue.description : null} workspace={workspace} />
         <Btn primary onClick={() => window.open(shown.url, '_blank', 'noopener,noreferrer')}>Open in Linear <ExternalLink size={14} aria-hidden /></Btn>
       </div>
       <div className="lk-issue">

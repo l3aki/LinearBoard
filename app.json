@@ -37,7 +37,7 @@
     }
   },
   "permissions": {
-    "api": ["/api/apps/linear-kanban", "/api/apps/linear-kanban/*"],
+    "api": ["/api/apps/linear-kanban", "/api/apps/linear-kanban/*", "=/api/chat/slots", "=/api/chat/folders"],
     "network": true,
     "storage": true
   },

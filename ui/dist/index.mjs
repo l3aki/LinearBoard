@@ -1,5 +1,5 @@
 import { useAppApi, useChatLauncher } from "@kirocrew/app-sdk";
-import { Badge, Btn, EmptyState, ErrorNotice, Input, MarkdownRenderer, Modal, PageHeader, SegmentedControl, Skeleton } from "@kirocrew/app-sdk/ui";
+import { Badge, Btn, EmptyState, ErrorNotice, Input, MarkdownRenderer, Modal, PageHeader, SegmentedControl, Select, Skeleton } from "@kirocrew/app-sdk/ui";
 import { ArrowLeft, Box, Calendar, CircleSlash, Diamond, Ellipsis, ExternalLink, Eye, EyeOff, FileText, Hexagon, Inbox, Link, ListTree, RefreshCw, SignalHigh, SignalLow, SignalMedium, UserRound } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Fragment, jsx, jsxs } from "react/jsx-runtime";
@@ -749,8 +749,36 @@ function LinearMarkdown({ api, content }) {
 		alt: p.alt
 	}, i) : p.text.trim() ? /* @__PURE__ */ jsx(MarkdownRenderer, { content: p.text }, i) : null) });
 }
-// src/IssueView.tsx
-var muted = { color: "var(--muted)" };
+// src/StartSession.tsx
+var FOLDER_KEY = "linear-kanban:chat-folders";
+var readMap = () => {
+	try {
+		return JSON.parse(window.localStorage.getItem(FOLDER_KEY) || "{}");
+	} catch {
+		return {};
+	}
+};
+var remember = (projectId, folderId) => {
+	try {
+		window.localStorage.setItem(FOLDER_KEY, JSON.stringify({
+			...readMap(),
+			[projectId]: folderId
+		}));
+	} catch {}
+};
+var norm = (s) => (s || "").toLocaleLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+/** The folder this issue belongs to: the one chosen before for its project, else the
+*  folder named like its project, else the one named like its workspace. */
+function folderFor(folders, issue, workspace) {
+	const saved = issue.project ? readMap()[issue.project.id] : void 0;
+	const byId = folders.find((f) => f.id === saved);
+	if (byId) return byId;
+	for (const name of [issue.project?.name, workspace]) {
+		const n = norm(name);
+		const hit = n && folders.find((f) => norm(f.name) === n);
+		if (hit) return hit;
+	}
+}
 function sessionPrompt(issue, description) {
 	const task = issue.state.type === "completed" || issue.state.type === "canceled" ? `This issue is ${issue.state.name}. Summarize it: what it was about, what was decided and what was done. Do not change any code.` : `This issue is in ${issue.state.name}. Start working on it: read it, find the code it touches, and do the work it describes.`;
 	const lines = [`Linear issue ${issue.identifier}: ${issue.title}`, issue.url];
@@ -759,6 +787,121 @@ function sessionPrompt(issue, description) {
 	if (description.trim()) lines.push("", "Description:", description.trim());
 	return lines.join("\n");
 }
+function StartSessionButton({ issue, description, workspace }) {
+	const app = useAppApi();
+	const { openChat } = useChatLauncher();
+	const [busy, setBusy] = useState(false);
+	const [error, setError] = useState(null);
+	const [choose, setChoose] = useState(null);
+	const [picked, setPicked] = useState("");
+	const start = async (folder) => {
+		setBusy(true);
+		setError(null);
+		try {
+			const slot = await app.post("/api/chat/slots", {
+				folder_id: folder.id,
+				title: `${issue.identifier} ${issue.title}`
+			});
+			if (issue.project) remember(issue.project.id, folder.id);
+			setChoose(null);
+			openChat({
+				slotKey: slot.key,
+				message: sessionPrompt(issue, description ?? "")
+			});
+		} catch (err) {
+			setError(failureOf(err).error || "Could not start the session");
+		} finally {
+			setBusy(false);
+		}
+	};
+	const onClick = async () => {
+		setBusy(true);
+		setError(null);
+		let folders;
+		try {
+			folders = await app.get("/api/chat/folders");
+		} catch (err) {
+			setBusy(false);
+			setError(failureOf(err).error || "Could not read your chat folders");
+			return;
+		}
+		setBusy(false);
+		const folder = folderFor(folders, issue, workspace);
+		if (folder) {
+			start(folder);
+			return;
+		}
+		setPicked(folders[0]?.id ?? "");
+		setChoose(folders);
+	};
+	return /* @__PURE__ */ jsxs(Fragment, { children: [
+		/* @__PURE__ */ jsx(Btn, {
+			onClick: () => void onClick(),
+			disabled: description === null || busy,
+			busy: busy && !choose,
+			children: "Start session"
+		}),
+		error && !choose && /* @__PURE__ */ jsx("div", {
+			className: "lk-toast",
+			role: "status",
+			children: /* @__PURE__ */ jsx(ErrorNotice, {
+				impact: "partial",
+				title: "Could not start the session",
+				message: error,
+				onDismiss: () => setError(null)
+			})
+		}),
+		choose && /* @__PURE__ */ jsx(Modal, {
+			open: true,
+			onClose: () => setChoose(null),
+			title: "Choose a folder",
+			maxWidth: 448,
+			dismissDisabled: busy,
+			footer: /* @__PURE__ */ jsxs("div", {
+				className: "lk-footer",
+				children: [/* @__PURE__ */ jsx(Btn, {
+					onClick: () => setChoose(null),
+					disabled: busy,
+					children: "Cancel"
+				}), /* @__PURE__ */ jsx(Btn, {
+					primary: true,
+					disabled: !picked || busy,
+					busy,
+					onClick: () => {
+						const f = choose.find((x) => x.id === picked);
+						if (f) start(f);
+					},
+					children: "Start session"
+				})]
+			}),
+			children: /* @__PURE__ */ jsxs("div", {
+				className: "lk-dialog-body",
+				children: [
+					/* @__PURE__ */ jsx("p", {
+						className: "lk-intro",
+						children: `No chat folder matches ${issue.project?.name ?? workspace}. The session opens in the folder you choose and works in its project. Kiro remembers the choice for this project.`
+					}),
+					choose.length ? /* @__PURE__ */ jsx(Select, {
+						"aria-label": "Folder",
+						options: choose.map((f) => f.id),
+						optionLabels: choose.map((f) => f.name),
+						value: picked,
+						onChange: setPicked
+					}) : /* @__PURE__ */ jsx("p", {
+						className: "lk-error-text",
+						children: "You have no chat folders. Create one in the chat sidebar first."
+					}),
+					error && /* @__PURE__ */ jsx("p", {
+						className: "lk-error-text",
+						children: error
+					})
+				]
+			})
+		})
+	] });
+}
+// src/IssueView.tsx
+var muted = { color: "var(--muted)" };
 function Prop({ label, children }) {
 	return /* @__PURE__ */ jsxs("div", {
 		className: "lk-prop",
@@ -784,8 +927,7 @@ function attachmentIcon(source, url) {
 		"aria-hidden": true
 	});
 }
-function IssueView({ api, card, onBack }) {
-	const { openChat } = useChatLauncher();
+function IssueView({ api, card, workspace, onBack }) {
 	const [issue, setIssue] = useState(null);
 	const [error, setError] = useState(null);
 	useEffect(() => {
@@ -825,10 +967,10 @@ function IssueView({ api, card, onBack }) {
 					children: [shown.project?.name ? `${shown.project.name} / ` : "", shown.identifier]
 				}),
 				/* @__PURE__ */ jsx("span", { className: "lk-spacer" }),
-				/* @__PURE__ */ jsx(Btn, {
-					disabled: !issue,
-					onClick: () => issue && openChat({ message: sessionPrompt(shown, issue.description) }),
-					children: "Start session"
+				/* @__PURE__ */ jsx(StartSessionButton, {
+					issue: shown,
+					description: issue ? issue.description : null,
+					workspace
 				}),
 				/* @__PURE__ */ jsxs(Btn, {
 					primary: true,
@@ -1482,9 +1624,11 @@ function LinearKanban() {
 	});
 	if (open) {
 		const fresh = board?.issues.find((i) => i.id === open.id) ?? open;
+		const ws = connections.find((c) => c.id === fresh.connection);
 		return /* @__PURE__ */ jsx(IssueView, {
 			api,
 			card: fresh,
+			workspace: ws?.organization?.name || orgLabel(ws),
 			onBack: () => setOpen(null)
 		});
 	}

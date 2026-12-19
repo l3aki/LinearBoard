@@ -254,7 +254,8 @@ export default function LinearKanban() {
 
   if (open) {
     const fresh = board?.issues.find((i) => i.id === open.id) ?? open
-    return <IssueView api={api} card={fresh} onBack={() => setOpen(null)} />
+    const ws = connections.find((c) => c.id === fresh.connection)
+    return <IssueView api={api} card={fresh} workspace={ws?.organization?.name || orgLabel(ws)} onBack={() => setOpen(null)} />
   }
 
   const projects = current?.projects ?? []
