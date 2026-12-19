@@ -89,6 +89,8 @@ async def fetch_image(api_key: str, url: str) -> tuple[bytes, str]:
     try:
         async with aiohttp.ClientSession(timeout=TIMEOUT) as session:
             async with session.get(url, headers=headers, allow_redirects=False) as resp:
+                if resp.status == 404:
+                    raise LinearError("not_found", "Image not found", 404)
                 if resp.status != 200:
                     raise LinearError("linear", f"Image request returned {resp.status}", 502)
                 ctype = resp.headers.get("Content-Type", "").split(";")[0].strip().lower()

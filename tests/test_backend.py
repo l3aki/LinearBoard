@@ -464,6 +464,11 @@ class FetchImageTest(unittest.IsolatedAsyncioTestCase):
         body, ctype = await linear.fetch_image(KEY_A, self.url)
         self.assertEqual((len(body), ctype), (self.size, "image/png"))
 
+    async def test_missing_upload_is_404(self):
+        with self.assertRaises(linear.LinearError) as cm:
+            await linear.fetch_image(KEY_A, str(self.server.make_url("/nope")))
+        self.assertEqual(cm.exception.status, 404)
+
     async def test_refuses_images_over_10_mb(self):
         self.size = 11 * 1024 * 1024
         with self.assertRaises(linear.LinearError) as cm:
