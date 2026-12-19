@@ -1,4 +1,4 @@
-import { useAppApi } from "@kirocrew/app-sdk";
+import { useAppApi, useChatLauncher } from "@kirocrew/app-sdk";
 import { Badge, Btn, EmptyState, ErrorNotice, Input, MarkdownRenderer, Modal, PageHeader, SegmentedControl, Skeleton } from "@kirocrew/app-sdk/ui";
 import { ArrowLeft, Box, Calendar, CircleSlash, Diamond, Ellipsis, ExternalLink, Eye, EyeOff, FileText, Hexagon, Inbox, Link, ListTree, RefreshCw, SignalHigh, SignalLow, SignalMedium, UserRound } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -751,6 +751,14 @@ function LinearMarkdown({ api, content }) {
 }
 // src/IssueView.tsx
 var muted = { color: "var(--muted)" };
+function sessionPrompt(issue, description) {
+	const task = issue.state.type === "completed" || issue.state.type === "canceled" ? `This issue is ${issue.state.name}. Summarize it: what it was about, what was decided and what was done. Do not change any code.` : `This issue is in ${issue.state.name}. Start working on it: read it, find the code it touches, and do the work it describes.`;
+	const lines = [`Linear issue ${issue.identifier}: ${issue.title}`, issue.url];
+	if (issue.project?.name) lines.push(`Project: ${issue.project.name}`);
+	lines.push("", task);
+	if (description.trim()) lines.push("", "Description:", description.trim());
+	return lines.join("\n");
+}
 function Prop({ label, children }) {
 	return /* @__PURE__ */ jsxs("div", {
 		className: "lk-prop",
@@ -777,6 +785,7 @@ function attachmentIcon(source, url) {
 	});
 }
 function IssueView({ api, card, onBack }) {
+	const { openChat } = useChatLauncher();
 	const [issue, setIssue] = useState(null);
 	const [error, setError] = useState(null);
 	useEffect(() => {
@@ -816,6 +825,11 @@ function IssueView({ api, card, onBack }) {
 					children: [shown.project?.name ? `${shown.project.name} / ` : "", shown.identifier]
 				}),
 				/* @__PURE__ */ jsx("span", { className: "lk-spacer" }),
+				/* @__PURE__ */ jsx(Btn, {
+					disabled: !issue,
+					onClick: () => issue && openChat({ message: sessionPrompt(shown, issue.description) }),
+					children: "Start session"
+				}),
 				/* @__PURE__ */ jsxs(Btn, {
 					primary: true,
 					onClick: () => window.open(shown.url, "_blank", "noopener,noreferrer"),
