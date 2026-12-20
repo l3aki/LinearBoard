@@ -58,7 +58,9 @@ export function StartSessionButton({ issue, description, workspace }: { issue: C
       const slot = await app.post<{ key: string }>('/api/chat/slots', { folder_id: folder.id, title: `${issue.identifier} ${issue.title}` })
       if (issue.project) remember(issue.project.id, folder.id)
       setChoose(null)
-      openChat({ slotKey: slot.key, message: sessionPrompt(issue, description ?? '') })
+      // A draft: the message waits in the composer until the person presses Send,
+      // so an issue description written by someone else is not sent on one click.
+      openChat({ slotKey: slot.key, message: sessionPrompt(issue, description ?? ''), autoSend: false })
     } catch (err) {
       setError(failureOf(err).error || 'Could not start the session')
     } finally {
