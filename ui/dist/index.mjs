@@ -974,7 +974,8 @@ function StartSessionButton({ issue, description, workspace }) {
 			setChoose(null);
 			openChat({
 				slotKey: slot.key,
-				message: sessionPrompt(issue, description ?? "")
+				message: sessionPrompt(issue, description ?? ""),
+				autoSend: false
 			});
 		} catch (err) {
 			setError(failureOf(err).error || "Could not start the session");
