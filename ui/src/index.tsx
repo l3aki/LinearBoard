@@ -1,6 +1,6 @@
 import { useAppApi } from '@kirocrew/app-sdk'
 import { Badge, Btn, EmptyState, ErrorNotice, PageHeader, SegmentedControl, Skeleton } from '@kirocrew/app-sdk/ui'
-import { Eye, EyeOff, Inbox } from 'lucide-react'
+import { Eye, EyeOff, Inbox, Settings } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import {
   failureOf, linearApi, orgLabel,
@@ -232,7 +232,7 @@ export default function LinearKanban() {
 
   const connected = connections.length > 0
   // One workspace on the board at a time; the first one with projects until the user picks another.
-  const withProjects = connections.filter((c) => c.projects.length)
+  const withProjects = connections.filter((c) => c.projects.length || c.noProject)
   const current = withProjects.find((c) => c.id === picked) ?? withProjects[0] ?? connections[0]
   const header = (
     <PageHeader
@@ -262,7 +262,7 @@ export default function LinearKanban() {
         <ChooseProjectsDialog
           api={api}
           answer={dialog.answer}
-          onBack={() => setDialog(connected && connections.some((c) => c.projects.length) ? null : { kind: 'connect', adding: false })}
+          onBack={() => setDialog(connected && connections.some((c) => c.projects.length || c.noProject) ? null : { kind: 'connect', adding: false })}
           onSaved={refreshAll}
         />
       )}
@@ -305,6 +305,11 @@ export default function LinearKanban() {
   const syncBadge = (
     <button type="button" className="lk-sync" onClick={() => setDialog({ kind: 'connection' })} title="Linear connection">
       {sync === 'failed' ? <Badge variant="err">Sync failed</Badge> : sync === 'syncing' ? <Badge variant="muted">Syncing</Badge> : <Badge variant="ok">Synced</Badge>}
+    </button>
+  )
+  const settingsButton = (
+    <button type="button" className="lk-icon-btn" aria-label="Linear connection" title="Linear connection" onClick={() => setDialog({ kind: 'connection' })}>
+      <Settings size={16} aria-hidden />
     </button>
   )
   const reconnect = () => setDialog({ kind: 'connect', adding: true })
@@ -427,6 +432,7 @@ export default function LinearKanban() {
           )}
           <span className="lk-spacer" />
           {syncBadge}
+          {connected && settingsButton}
         </div>
         {board && board.errors.some((e) => e.connection === current?.id) && <div className="lk-notices">{board.errors.filter((e) => e.connection === current?.id).map(workspaceNotice)}</div>}
         {content}

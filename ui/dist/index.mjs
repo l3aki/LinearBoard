@@ -1,10 +1,12 @@
 import { useAppApi, useChatLauncher } from "@kirocrew/app-sdk";
 import { Badge, Btn, EmptyState, ErrorNotice, Input, MarkdownRenderer, Modal, PageHeader, SegmentedControl, Select, Skeleton } from "@kirocrew/app-sdk/ui";
-import { ArrowLeft, Box, Calendar, CircleSlash, Diamond, Ellipsis, ExternalLink, Eye, EyeOff, FileText, Hexagon, Inbox, Link, ListTree, RefreshCw, SignalHigh, SignalLow, SignalMedium, UserRound } from "lucide-react";
+import { ArrowLeft, Box, Calendar, CircleSlash, Diamond, Ellipsis, ExternalLink, Eye, EyeOff, FileText, Hexagon, Inbox, Link, ListTree, RefreshCw, Settings, SignalHigh, SignalLow, SignalMedium, UserRound } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Fragment, jsx, jsxs } from "react/jsx-runtime";
 // src/api.ts
 var BASE = "/api/apps/linear-kanban";
+/** Choice id of the "No project" row: issues that belong to no project. */
+var NO_PROJECT = "__no_project__";
 /** AppApiError carries the response body as text; the backend always answers JSON. */
 function failureOf(err) {
 	const e = err;
@@ -26,7 +28,10 @@ var linearApi = (get) => ({
 	status: () => get().get(`${BASE}/status`),
 	connect: (apiKey) => get().post(`${BASE}/connect`, { api_key: apiKey }),
 	projects: (cid) => get().get(`${BASE}/connections/${q(cid)}/projects`),
-	saveProjects: (cid, projects) => get().post(`${BASE}/connections/${q(cid)}/projects`, { projects }),
+	saveProjects: (cid, projects, noProject = false) => get().post(`${BASE}/connections/${q(cid)}/projects`, {
+		projects,
+		noProject
+	}),
 	disconnect: (cid) => get().del(`${BASE}/connections/${q(cid)}`),
 	board: () => get().get(`${BASE}/board`),
 	/** One Linear upload through the app's /image route (uploads need the key). */
@@ -449,16 +454,23 @@ function ConnectDialog({ api, title, onClose, onConnected }) {
 	});
 }
 function ProjectList({ available, chosen, onToggle }) {
-	return /* @__PURE__ */ jsx("div", {
+	return /* @__PURE__ */ jsxs("div", {
 		className: "lk-projects",
-		children: available.map((p) => /* @__PURE__ */ jsxs("label", {
+		children: [available.map((p) => /* @__PURE__ */ jsxs("label", {
 			className: "lk-check",
 			children: [/* @__PURE__ */ jsx("input", {
 				type: "checkbox",
 				checked: chosen.has(p.id),
 				onChange: () => onToggle(p.id)
 			}), p.name]
-		}, p.id))
+		}, p.id)), /* @__PURE__ */ jsxs("label", {
+			className: "lk-check",
+			children: [/* @__PURE__ */ jsx("input", {
+				type: "checkbox",
+				checked: chosen.has(NO_PROJECT),
+				onChange: () => onToggle(NO_PROJECT)
+			}), "No project"]
+		})]
 	});
 }
 var toggled = (set, id) => {
@@ -468,7 +480,13 @@ var toggled = (set, id) => {
 	return next;
 };
 /** Projects first chosen for a workspace: the saved ones, else all of them. */
-var initialChoice = (a) => new Set((a.selected.length ? a.selected : a.available).map((p) => p.id));
+var initialChoice = (a) => {
+	const first = !a.selected.length && !a.connection.noProject;
+	const ids = (first ? a.available : a.selected).map((p) => p.id);
+	if (first || a.connection.noProject) ids.push(NO_PROJECT);
+	return new Set(ids);
+};
+var projectCount = (chosen) => chosen.size - (chosen.has("__no_project__") ? 1 : 0);
 var ConnectedBadge = ({ connection }) => /* @__PURE__ */ jsx("span", { children: /* @__PURE__ */ jsx(Badge, {
 	variant: "ok",
 	children: `Connected to ${orgLabel(connection)}`
@@ -482,14 +500,14 @@ function ChooseProjectsDialog({ api, answer, onBack, onSaved }) {
 		setBusy(true);
 		setError(null);
 		try {
-			await api.saveProjects(answer.connection.id, answer.available.filter((p) => chosen.has(p.id)));
+			await api.saveProjects(answer.connection.id, answer.available.filter((p) => chosen.has(p.id)), chosen.has(NO_PROJECT));
 			onSaved();
 		} catch (err) {
 			setError(failureOf(err).error || "Could not save the projects");
 			setBusy(false);
 		}
 	};
-	const n = chosen.size;
+	const n = projectCount(chosen);
 	return /* @__PURE__ */ jsx(Modal, {
 		open: true,
 		onClose: onBack,
@@ -504,7 +522,7 @@ function ChooseProjectsDialog({ api, answer, onBack, onSaved }) {
 			}), /* @__PURE__ */ jsx(Btn, {
 				primary: true,
 				onClick: save,
-				disabled: !n || busy,
+				disabled: !chosen.size || busy,
 				busy,
 				children: n ? `Show ${n} project${n === 1 ? "" : "s"}` : "Show projects"
 			})]
@@ -522,7 +540,7 @@ function ChooseProjectsDialog({ api, answer, onBack, onSaved }) {
 					chosen,
 					onToggle: (id) => setChosen((s) => toggled(s, id))
 				}),
-				!n && /* @__PURE__ */ jsx("p", {
+				!chosen.size && /* @__PURE__ */ jsx("p", {
 					className: "lk-error-text",
 					children: "Choose at least one project."
 				}),
@@ -567,7 +585,7 @@ function ConnectionDialog({ api, connections, onClose, onSaved, onDisconnected }
 	const save = async () => {
 		setBusy(true);
 		try {
-			await Promise.all(Object.entries(answers).map(([cid, a]) => api.saveProjects(cid, a.available.filter((p) => chosen[cid]?.has(p.id)))));
+			await Promise.all(Object.entries(answers).map(([cid, a]) => api.saveProjects(cid, a.available.filter((p) => chosen[cid]?.has(p.id)), !!chosen[cid]?.has(NO_PROJECT))));
 			onSaved();
 		} catch (err) {
 			setErrors((s) => ({
@@ -1448,6 +1466,9 @@ var CSS = `
 .lk-center { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:16px; }
 .lk-toast { position:fixed; left:50%; bottom:32px; transform:translateX(-50%); width:384px; z-index:50; }
 .lk-skel { height:128px; width:100%; flex-shrink:0; border-radius:var(--radius-lg); }
+.lk-icon-btn { width:24px; height:24px; display:inline-flex; align-items:center; justify-content:center; padding:0; border:0; border-radius:var(--radius-lg); background:none; color:var(--muted); cursor:pointer; }
+.lk-icon-btn:hover { background:var(--bg-hover); color:var(--text); }
+.lk-icon-btn:focus-visible { outline:2px solid var(--ring); outline-offset:2px; }
 .lk-sync { background:none; border:0; padding:0; cursor:pointer; }
 
 /* Issue view */
@@ -1888,6 +1909,17 @@ function LinearKanban() {
 			children: "Synced"
 		})
 	});
+	const settingsButton = /* @__PURE__ */ jsx("button", {
+		type: "button",
+		className: "lk-icon-btn",
+		"aria-label": "Linear connection",
+		title: "Linear connection",
+		onClick: () => setDialog({ kind: "connection" }),
+		children: /* @__PURE__ */ jsx(Settings, {
+			size: 16,
+			"aria-hidden": true
+		})
+	});
 	const reconnect = () => setDialog({
 		kind: "connect",
 		adding: true
@@ -2086,7 +2118,8 @@ function LinearKanban() {
 								collapse: false
 							}),
 							/* @__PURE__ */ jsx("span", { className: "lk-spacer" }),
-							syncBadge
+							syncBadge,
+							connected && settingsButton
 						]
 					}),
 					board && board.errors.some((e) => e.connection === current?.id) && /* @__PURE__ */ jsx("div", {

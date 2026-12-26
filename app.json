@@ -1,6 +1,6 @@
 {
   "name": "linear-kanban",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "displayName": "LinearBoard",
   "description": "Your Linear issues as a Kanban board inside Kiro Crew. Works with Linear: move cards between workflow states and open any issue without leaving Kiro.",
   "author": "l3aki",

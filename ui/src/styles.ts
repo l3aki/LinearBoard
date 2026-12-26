@@ -40,6 +40,9 @@ export const CSS = `
 .lk-center { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:16px; }
 .lk-toast { position:fixed; left:50%; bottom:32px; transform:translateX(-50%); width:384px; z-index:50; }
 .lk-skel { height:128px; width:100%; flex-shrink:0; border-radius:var(--radius-lg); }
+.lk-icon-btn { width:24px; height:24px; display:inline-flex; align-items:center; justify-content:center; padding:0; border:0; border-radius:var(--radius-lg); background:none; color:var(--muted); cursor:pointer; }
+.lk-icon-btn:hover { background:var(--bg-hover); color:var(--text); }
+.lk-icon-btn:focus-visible { outline:2px solid var(--ring); outline-offset:2px; }
 .lk-sync { background:none; border:0; padding:0; cursor:pointer; }
 
 /* Issue view */

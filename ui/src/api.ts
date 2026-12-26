@@ -9,7 +9,7 @@ export interface StateRef { id: string; name: string; type: string }
 export interface Organization { id: string; name: string; urlKey: string }
 
 /** One connected Linear workspace (one personal API key). */
-export interface Connection { id: string; organization: Organization | null; projects: ProjectRef[] }
+export interface Connection { id: string; organization: Organization | null; projects: ProjectRef[]; noProject?: boolean }
 
 export interface Card {
   id: string
@@ -62,6 +62,9 @@ export interface Note { path: string; relative: string; title: string; content: 
 
 export interface Changes { issues: Card[]; cursor: string; reload: boolean }
 
+/** Choice id of the "No project" row: issues that belong to no project. */
+export const NO_PROJECT = '__no_project__'
+
 export interface ProjectsAnswer {
   connection: Connection
   available: (ProjectRef & { state?: string })[]
@@ -101,7 +104,7 @@ export const linearApi = (get: () => AppApi) => ({
   status: () => get().get<Status>(`${BASE}/status`),
   connect: (apiKey: string) => get().post<ProjectsAnswer>(`${BASE}/connect`, { api_key: apiKey }),
   projects: (cid: string) => get().get<ProjectsAnswer>(`${BASE}/connections/${q(cid)}/projects`),
-  saveProjects: (cid: string, projects: ProjectRef[]) => get().post<{ connection: Connection }>(`${BASE}/connections/${q(cid)}/projects`, { projects }),
+  saveProjects: (cid: string, projects: ProjectRef[], noProject = false) => get().post<{ connection: Connection }>(`${BASE}/connections/${q(cid)}/projects`, { projects, noProject }),
   disconnect: (cid: string) => get().del(`${BASE}/connections/${q(cid)}`),
   board: () => get().get<Board>(`${BASE}/board`),
   /** One Linear upload through the app's /image route (uploads need the key). */

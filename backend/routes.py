@@ -144,7 +144,8 @@ def _open_projects(data: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _public(cid: str, entry: dict[str, Any]) -> dict[str, Any]:
-    return {"id": cid, "organization": entry.get("organization"), "projects": entry.get("projects") or []}
+    return {"id": cid, "organization": entry.get("organization"), "projects": entry.get("projects") or [],
+            "noProject": bool(entry.get("noProject"))}
 
 
 # ---------------------------------------------------------------- queries
@@ -163,18 +164,30 @@ Q_TEAM_STATES = """query TeamStates($teams: [ID!]) {
   workflowStates(first: 250, filter: { team: { id: { in: $teams } } }) { nodes { id name type position team { id } } }
 }"""
 
-Q_ISSUES = """query Issues($projects: [ID!], $after: String, $since: DateTimeOrDuration!) {
-  issues(first: 50, after: $after, orderBy: updatedAt, filter: {
-    project: { id: { in: $projects } },
-    or: [ { state: { type: { nin: ["completed", "canceled", "duplicate"] } } }, { updatedAt: { gt: $since } } ]
-  }) { nodes { %s } pageInfo { hasNextPage endCursor } }
-}""" % linear.CARD_FIELDS
+Q_ALL_TEAMS = """{ teams(first: 100) { nodes { id } } }"""
 
-Q_CHANGES = """query Changes($projects: [ID!], $since: DateTimeOrDuration!) {
-  issues(first: 100, orderBy: updatedAt, includeArchived: true, filter: {
-    project: { id: { in: $projects } }, updatedAt: { gt: $since }
-  }) { nodes { %s } pageInfo { hasNextPage } }
-}""" % linear.CARD_FIELDS
+# Issues of the chosen projects, plus the ones that belong to no project when the person asked for them.
+_PROJECT_ONLY = "{ project: { id: { in: $projects } } }"
+_PROJECT_OR_NONE = "{ or: [ { project: { id: { in: $projects } } }, { project: { null: true } } ] }"
+
+
+def q_issues(no_project: bool) -> str:
+    return """query Issues($projects: [ID!], $after: String, $since: DateTimeOrDuration!) {
+  issues(first: 50, after: $after, orderBy: updatedAt, filter: { and: [
+    %s,
+    { or: [ { state: { type: { nin: ["completed", "canceled", "duplicate"] } } }, { updatedAt: { gt: $since } } ] }
+  ] }) { nodes { %s } pageInfo { hasNextPage endCursor } }
+}""" % (_PROJECT_OR_NONE if no_project else _PROJECT_ONLY, linear.CARD_FIELDS)
+
+
+def q_changes(no_project: bool) -> str:
+    return """query Changes($projects: [ID!], $since: DateTimeOrDuration!) {
+  issues(first: 100, orderBy: updatedAt, includeArchived: true, filter: { and: [
+    %s,
+    { updatedAt: { gt: $since } }
+  ] }) { nodes { %s } pageInfo { hasNextPage } }
+}""" % (_PROJECT_OR_NONE if no_project else _PROJECT_ONLY, linear.CARD_FIELDS)
+
 
 Q_VIEWS = """{ customViews(first: 50) { nodes { name viewPreferencesValues {
   layout fieldId fieldStatus fieldPriority fieldAssignee fieldLabels fieldProject fieldMilestone
@@ -204,17 +217,21 @@ def _cards(nodes: list[dict[str, Any]], cid: str) -> list[dict[str, Any]]:
     return out
 
 
-async def _workspace_board(key: str, cid: str, project_ids: list[str]) -> dict[str, Any]:
+async def _workspace_board(key: str, cid: str, project_ids: list[str], no_project: bool = False) -> dict[str, Any]:
+    # Issues without a project can belong to any team, so then the columns come from every team.
     teams_data, views_data = await asyncio.gather(
-        linear.gql(key, Q_STATES, {"projects": project_ids}),
+        linear.gql(key, Q_ALL_TEAMS if no_project else Q_STATES, {} if no_project else {"projects": project_ids}),
         linear.gql(key, Q_VIEWS),
     )
-    team_ids = sorted({t["id"] for p in teams_data["projects"]["nodes"] for t in p["teams"]["nodes"]})
+    if no_project:
+        team_ids = sorted(t["id"] for t in teams_data["teams"]["nodes"])
+    else:
+        team_ids = sorted({t["id"] for p in teams_data["projects"]["nodes"] for t in p["teams"]["nodes"]})
     states = (await linear.gql(key, Q_TEAM_STATES, {"teams": team_ids}))["workflowStates"]["nodes"] if team_ids else []
     cards: list[dict[str, Any]] = []
     after = None
     for _ in range(MAX_PAGES):
-        page = (await linear.gql(key, Q_ISSUES, {"projects": project_ids, "after": after, "since": linear.CLOSED_WINDOW}))["issues"]
+        page = (await linear.gql(key, q_issues(no_project), {"projects": project_ids, "after": after, "since": linear.CLOSED_WINDOW}))["issues"]
         cards.extend(_cards(page["nodes"], cid))
         if not page["pageInfo"]["hasNextPage"]:
             break
@@ -273,6 +290,7 @@ def register_routes(ctx: Any) -> list[Route]:
         cid = request.match_info["cid"]
         body = await _json_body(request)
         chosen = body.get("projects")
+        no_project = body.get("noProject") is True
         cleaned = [{"id": str(p["id"]), "name": str(p.get("name") or ""), "color": p.get("color")}
                    for p in (chosen if isinstance(chosen, list) else []) if isinstance(p, dict) and p.get("id")][:250]
         async with store.lock:
@@ -281,6 +299,7 @@ def register_routes(ctx: Any) -> list[Route]:
                 return _err("not_connected", "This workspace is not connected", 404)
             entry = settings.get(cid) or {}
             entry["projects"] = cleaned
+            entry["noProject"] = no_project
             settings[cid] = entry
             await store.save(keys, settings)
         return web.json_response({"ok": True, "connection": _public(cid, entry)})
@@ -299,10 +318,12 @@ def register_routes(ctx: Any) -> list[Route]:
         if not keys:
             return _err("not_connected", "Linear is not connected", 409)
         wanted = [(cid, [p["id"] for p in (settings.get(cid) or {}).get("projects") or []]) for cid in keys]
-        wanted = [(cid, pids) for cid, pids in wanted if pids]
+        wanted = [(cid, pids) for cid, pids in wanted if pids or (settings.get(cid) or {}).get("noProject")]
         if not wanted:
             return _err("no_projects", "Choose at least one project", 409)
-        results = await asyncio.gather(*(_workspace_board(keys[cid], cid, pids) for cid, pids in wanted), return_exceptions=True)
+        results = await asyncio.gather(
+            *(_workspace_board(keys[cid], cid, pids, bool((settings.get(cid) or {}).get("noProject"))) for cid, pids in wanted),
+            return_exceptions=True)
         states: list[dict[str, Any]] = []
         views: list[dict[str, Any]] = []
         issues: list[dict[str, Any]] = []
@@ -352,8 +373,10 @@ def register_routes(ctx: Any) -> list[Route]:
         if not keys or not snap.get("ok"):
             return web.json_response({"ok": True, "board": None})
         chosen = {cid: {p["id"] for p in (settings.get(cid) or {}).get("projects") or []} for cid in keys}
+        loose = {cid for cid in keys if (settings.get(cid) or {}).get("noProject")}
         issues = [i for i in snap.get("issues") or []
-                  if (i.get("project") or {}).get("id") in chosen.get(i.get("connection"), set())]
+                  if (i.get("project") or {}).get("id") in chosen.get(i.get("connection"), set())
+                  or (not i.get("project") and i.get("connection") in loose)]
         columns = [c for c in snap.get("columns") or [] if not c.get("connections") or any(x in keys for x in c["connections"])]
         return web.json_response({"ok": True, "board": {
             **snap,
@@ -375,7 +398,8 @@ def register_routes(ctx: Any) -> list[Route]:
             return _err("not_connected", "This workspace is not connected", 404)
         project_ids = [p["id"] for p in (settings.get(cid) or {}).get("projects") or []]
         try:
-            data = (await linear.gql(keys[cid], Q_CHANGES, {"projects": project_ids, "since": since}))["issues"]
+            data = (await linear.gql(keys[cid], q_changes(bool((settings.get(cid) or {}).get("noProject"))),
+                                    {"projects": project_ids, "since": since}))["issues"]
         except LinearError as exc:
             return _linear_err(exc)
         cards = _cards(data["nodes"], cid)

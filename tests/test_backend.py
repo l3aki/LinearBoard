@@ -96,6 +96,8 @@ class FakeLinear:
             raise self.fail[api_key]
         if "viewer" in query:
             return {"viewer": {"id": "u1", "name": "baki"}, "organization": ws["org"], "projects": {"nodes": ws["projects"]}}
+        if "teams(first: 100)" in query:
+            return {"teams": {"nodes": [{"id": ws["team"]}]}}
         if "query States" in query:
             return {"projects": {"nodes": [{"id": p, "teams": {"nodes": [{"id": ws["team"]}]}} for p in variables["projects"]]}}
         if "query TeamStates" in query:
@@ -260,6 +262,29 @@ class BackendTest(unittest.IsolatedAsyncioTestCase):
         await self.connect()
         status, body = await self.call("GET", "/board")
         self.assertEqual((status, body["code"]), (409, "no_projects"))
+
+    async def test_no_project_option(self):
+        cid = await self.connect(KEY_A)
+        # no project chosen, "No project" on: the board loads and asks for project-less issues too
+        status, body = await self.call("POST", f"/connections/{cid}/projects", json={"projects": [], "noProject": True})
+        self.assertEqual(status, 200, body)
+        self.assertTrue(body["connection"]["noProject"])
+        status, body = await self.call("GET", "/board")
+        self.assertEqual(status, 200, body)
+        issues_q = [q for k, q, v in self.fake.calls if "query Issues" in q][-1]
+        self.assertIn("null: true", issues_q)
+        self.assertTrue(body["columns"])
+        # the cached board keeps project-less issues only while the option is on
+        snap = json.loads((self.ctx.data_dir / "board-cache.json").read_text())
+        snap["issues"].append({"id": "loose", "connection": cid, "project": None})
+        (self.ctx.data_dir / "board-cache.json").write_text(json.dumps(snap))
+        _, cached = await self.call("GET", "/board/cached")
+        self.assertIn("loose", [i["id"] for i in cached["board"]["issues"]])
+        await self.call("POST", f"/connections/{cid}/projects", json={"projects": [{"id": "pA", "name": "pA"}]})
+        _, cached = await self.call("GET", "/board/cached")
+        self.assertNotIn("loose", [i["id"] for i in cached["board"]["issues"]])
+        status, body = await self.call("GET", "/board")
+        self.assertNotIn("null: true", [q for k, q, v in self.fake.calls if "query Issues" in q][-1])
 
     async def test_changes_per_workspace(self):
         await self.connect(KEY_A, ["pA"])

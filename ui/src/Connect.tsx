@@ -1,6 +1,6 @@
 import { Badge, Btn, EmptyState, Input, Modal } from '@kirocrew/app-sdk/ui'
 import { useEffect, useState } from 'react'
-import { failureOf, orgLabel, type Connection, type LinearApi, type ProjectRef, type ProjectsAnswer } from './api'
+import { NO_PROJECT, failureOf, orgLabel, type Connection, type LinearApi, type ProjectRef, type ProjectsAnswer } from './api'
 
 const KEY_HELP = 'Create one in Linear: Settings > Security & access > Personal API keys. One key connects one workspace. Kiro keeps it in its own storage, never in chat or logs.'
 
@@ -85,6 +85,10 @@ function ProjectList({ available, chosen, onToggle }: { available: ProjectRef[];
           {p.name}
         </label>
       ))}
+      <label className="lk-check">
+        <input type="checkbox" checked={chosen.has(NO_PROJECT)} onChange={() => onToggle(NO_PROJECT)} />
+        No project
+      </label>
     </div>
   )
 }
@@ -97,7 +101,13 @@ const toggled = (set: Set<string>, id: string) => {
 }
 
 /** Projects first chosen for a workspace: the saved ones, else all of them. */
-const initialChoice = (a: ProjectsAnswer) => new Set((a.selected.length ? a.selected : a.available).map((p) => p.id))
+const initialChoice = (a: ProjectsAnswer) => {
+  const first = !a.selected.length && !a.connection.noProject
+  const ids = (first ? a.available : a.selected).map((p) => p.id)
+  if (first || a.connection.noProject) ids.push(NO_PROJECT)
+  return new Set(ids)
+}
+const projectCount = (chosen: Set<string>) => chosen.size - (chosen.has(NO_PROJECT) ? 1 : 0)
 
 const ConnectedBadge = ({ connection }: { connection: Connection }) => (
   <span><Badge variant="ok">{`Connected to ${orgLabel(connection)}`}</Badge></span>
@@ -117,14 +127,14 @@ export function ChooseProjectsDialog({ api, answer, onBack, onSaved }: {
     setBusy(true)
     setError(null)
     try {
-      await api.saveProjects(answer.connection.id, answer.available.filter((p) => chosen.has(p.id)))
+      await api.saveProjects(answer.connection.id, answer.available.filter((p) => chosen.has(p.id)), chosen.has(NO_PROJECT))
       onSaved()
     } catch (err) {
       setError(failureOf(err).error || 'Could not save the projects')
       setBusy(false)
     }
   }
-  const n = chosen.size
+  const n = projectCount(chosen)
   return (
     <Modal
       open
@@ -134,7 +144,7 @@ export function ChooseProjectsDialog({ api, answer, onBack, onSaved }: {
       footer={
         <div className="lk-footer">
           <Btn onClick={onBack} disabled={busy}>Back</Btn>
-          <Btn primary onClick={save} disabled={!n || busy} busy={busy}>{n ? `Show ${n} project${n === 1 ? '' : 's'}` : 'Show projects'}</Btn>
+          <Btn primary onClick={save} disabled={!chosen.size || busy} busy={busy}>{n ? `Show ${n} project${n === 1 ? '' : 's'}` : 'Show projects'}</Btn>
         </div>
       }
     >
@@ -142,7 +152,7 @@ export function ChooseProjectsDialog({ api, answer, onBack, onSaved }: {
         <ConnectedBadge connection={answer.connection} />
         <p className="lk-intro">Choose the projects to show on your board. You can change this later.</p>
         <ProjectList available={answer.available} chosen={chosen} onToggle={(id) => setChosen((s) => toggled(s, id))} />
-        {!n && <p className="lk-error-text">Choose at least one project.</p>}
+        {!chosen.size && <p className="lk-error-text">Choose at least one project.</p>}
         {error && <p className="lk-error-text">{error}</p>}
       </div>
     </Modal>
@@ -183,7 +193,7 @@ export function ConnectionDialog({ api, connections, onClose, onSaved, onDisconn
     setBusy(true)
     try {
       await Promise.all(Object.entries(answers).map(([cid, a]) =>
-        api.saveProjects(cid, a.available.filter((p) => chosen[cid]?.has(p.id)))))
+        api.saveProjects(cid, a.available.filter((p) => chosen[cid]?.has(p.id)), !!chosen[cid]?.has(NO_PROJECT))))
       onSaved()
     } catch (err) {
       setErrors((s) => ({ ...s, save: failureOf(err).error || 'Could not save the projects' }))
